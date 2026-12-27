@@ -6,7 +6,9 @@ holds, then corrected online. If the user does not want to pick ε either, set i
 (1−α) quantile; the contract then reads "no worse than INT4" and nothing is left to tune.
 
 **Status.** Validated by fake quantisation on Qwen2.5-0.5B and Llama-3.2-1B, 1,536-token prefixes, 512-token (or
-short-answer) continuations. Not yet run on 8B/70B, on long contexts, on task accuracy, or in the plugin.
+short-answer) continuations. The block choice (not the contract itself) was then tested on Llama-3.1-8B at 8K and 32K:
+at INT4's memory it does 11-12x less damage than INT4 on ordinary text, but no task score improves, because INT4 already
+answers every retrieval question we asked ([RESULTS.md](../RESULTS.md)). Not yet run on 70B or in the plugin.
 
 ## 1. Why τ cannot be tuned
 
@@ -157,6 +159,7 @@ explanation of why layer-level adaptation ties INT4, is a second contribution.
     python -m evaluation.quality_contract.run --model Qwen/Qwen2.5-0.5B-Instruct --out evaluation/quality_contract/results/new
     python -m evaluation.quality_contract.analyze evaluation/quality_contract/results/qwen05_contract.json
     python -m evaluation.quality_contract.sensitivity --out evaluation/quality_contract/results/qwen05_sensitivity.npz
+    modal run --detach scripts/modal_quality_contract.py --name NAME --args "--tasks 16"     # 8B, long prompts; then --fetch
     pytest tests/test_quality_contract.py
 
 `results/*_demotion.json` (memory-pressure table) and `results/*_budget.json` (the 4.0-bit table in §5) came from exploratory

@@ -1,11 +1,12 @@
 """Run evaluation/quality_contract/budget.py on one Modal H100 (simulated quantisation, no vLLM).
 
-    modal run --detach scripts/modal_quality_contract.py --name llama8 --hours 1.5
-    modal run scripts/modal_quality_contract.py --name trial --hours 0.35 --args "--tasks 1 --generic 0 --calibration 1"
+    modal run --detach scripts/modal_quality_contract.py --name llama8 --hours 1.5     # returns at once
+    modal run scripts/modal_quality_contract.py --name llama8 --fetch                  # copy the results here
 
+--download fetches new weights on a CPU machine first (keep this machine awake for that part).
 --args is passed to budget.py. --hours is a hard limit on the GPU container, and so on the bill. Results go
 to the volume "echokv-results" under quality_contract/ after every request; rerunning the same --name
-continues where it stopped. They are copied to evaluation/quality_contract/results/ at the end.
+continues where it stopped. Always pass --detach: without it the job ends when this command does.
 """
 
 import os
@@ -63,11 +64,14 @@ def run(name: str, model: str, args: str) -> int:
 
 
 @app.local_entrypoint()
-def main(name: str, hours: float = 1.0, model: str = MODEL, args: str = ""):
-    prefetch.remote(model)
-    rc = run.with_options(timeout=int(hours * 3600)).remote(name, model, args)
-    dest = REPO / "evaluation" / "quality_contract" / "results"
-    for f in (f"{name}_budget_long.json", f"{name}_budget_calibration.npz"):
-        subprocess.run([sys.executable, "-m", "modal", "volume", "get", "--force", "echokv-results", f"/quality_contract/{f}", str(dest / f)])
-    if rc:
-        sys.exit(rc)
+def main(name: str, hours: float = 1.0, model: str = MODEL, args: str = "", fetch: bool = False, download: bool = False):
+    if fetch:
+        dest = REPO / "evaluation" / "quality_contract" / "results"
+        for f in (f"{name}_budget_long.json", f"{name}_budget_calibration.npz"):
+            subprocess.run([sys.executable, "-m", "modal", "volume", "get", "--force", "echokv-results", f"/quality_contract/{f}", str(dest / f)], check=True)
+        return
+    if download:
+        prefetch.remote(model)
+    # spawn and leave: Modal cancels a .remote() call when this machine sleeps, even with --detach.
+    call = run.with_options(timeout=int(hours * 3600)).spawn(name, model, args)
+    print(f"== started {call.object_id}. This machine is no longer needed; collect results with --name {name} --fetch")

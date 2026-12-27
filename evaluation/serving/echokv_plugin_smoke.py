@@ -61,8 +61,11 @@ def run_child(args) -> None:
     if args.mode == "echokv":
         from echokv_vllm import control
 
-        # With CUDA graphs, vLLM's own warmup leaves a small cache full of blocks that look in use.
-        llm.generate(["Hello"], SamplingParams(temperature=0.0, max_tokens=24, ignore_eos=True))
+        # vLLM's warmup with CUDA graphs leaves a tiny cache full of blocks of a few tokens each. Those cannot
+        # shrink, so they would keep chunks from the first prompts: use every block once.
+        if args.recycle:
+            for _ in range(2):
+                llm.generate(PROMPTS, SamplingParams(temperature=0.0, max_tokens=args.max_model_len - 32, ignore_eos=True))
         llm.apply_model(control.reset_counters)  # count forwards of this run only
     t = time.time()
     outs = llm.generate(PROMPTS, sp)
@@ -119,6 +122,7 @@ def main() -> None:
     p.add_argument("--kv-cache-mib", type=int, default=256)
     p.add_argument("--block-size", type=int, help="default: vLLM's, which differs between CPU and GPU")
     p.add_argument("--ignore-eos", action="store_true")
+    p.add_argument("--recycle", action="store_true", help="first use every block of a small cache once")
     p.add_argument("--tau0", type=float)
     p.add_argument("--interval", type=int)
     p.add_argument("--mem-bits", type=float)
@@ -145,6 +149,8 @@ def main() -> None:
         engine_flags += ["--block-size", str(args.block_size)]
     if args.ignore_eos:
         engine_flags.append("--ignore-eos")
+    if args.recycle:
+        engine_flags.append("--recycle")
     args.passthrough = engine_flags
     report = {"echokv": spawn(args, "echokv", args.out + ".echokv.tmp")}
     if args.fp_baseline:

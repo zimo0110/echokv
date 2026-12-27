@@ -1,0 +1,107 @@
+48 requests (24 needle), alpha=0.1
+
+eps = 0.005 | bits, violation rate
+  priced                     4.13  0.081
+  blend                      3.85  0.070
+  max(static,online)         3.78  0.080
+  oracle fisher              3.15  0.072
+  local error only           4.36  0.077
+  static layer x position    4.62  0.083
+  old canary tau             5.29  0.083
+  LRU+sink                   4.86  0.070
+  uniform                    4.82  0.081
+
+eps = 0.01 | bits, violation rate
+  priced                     3.61  0.081
+  blend                      3.61  0.077
+  max(static,online)         3.35  0.084
+  oracle fisher              2.95  0.070
+  local error only           3.89  0.076
+  static layer x position    4.22  0.069
+  old canary tau             4.45  0.087
+  LRU+sink                   4.39  0.081
+  uniform                    4.36  0.085
+
+eps = 0.02 | bits, violation rate
+  priced                     3.21  0.084
+  blend                      3.16  0.070
+  max(static,online)         3.11  0.082
+  oracle fisher              2.59  0.077
+  local error only           3.52  0.082
+  static layer x position    3.29  0.070
+  old canary tau             4.01  0.084
+  LRU+sink                   3.99  0.076
+  uniform                    3.95  0.085
+
+eps = 0.05 | bits, violation rate
+  priced                     2.66  0.072
+  blend                      2.52  0.070
+  max(static,online)         2.64  0.056
+  oracle fisher              2.40  0.078
+  local error only           2.81  0.082
+  static layer x position    2.91  0.058
+  old canary tau             3.40  0.078
+  LRU+sink                   3.54  0.077
+  uniform                    3.41  0.086
+
+eps = INT4's own (1-alpha) quantile | bits, violation rate
+  priced                     3.27  0.080
+  blend                      3.20  0.076
+  max(static,online)         3.14  0.085
+  oracle fisher              2.67  0.070
+  local error only           3.57  0.075
+  static layer x position    3.48  0.065
+  old canary tau             4.02  0.081
+  LRU+sink                   4.03  0.084
+  uniform                    4.01  0.085
+
+bits saved against uniform and the old canary (bootstrap over requests, 90% interval)
+  eps=0.005 priced                     +0.71 [+0.12, +1.08]   +1.13 [+0.34, +1.71]
+  eps=0.005 blend                      +0.99 [+0.68, +1.19]   +1.42 [+0.91, +1.91]
+  eps=0.005 max(static,online)         +1.05 [+0.82, +1.31]   +1.48 [+0.97, +1.99]
+  eps=0.005 oracle fisher              +1.68 [+1.39, +1.90]   +2.11 [+1.62, +2.58]
+  eps=0.005 local error only           +0.46 [+0.06, +0.76]   +0.89 [+0.26, +1.43]
+  eps=0.005 static layer x position    +0.26 [-0.05, +0.94]   +0.69 [-0.04, +1.63]
+  eps=0.005 old canary tau             -0.43 [-0.90, +0.10]   +0.00 [+0.00, +0.00]
+  eps=0.005 LRU+sink                   -0.03 [-0.07, -0.02]   +0.39 [-0.15, +0.87]
+  eps=0.005 uniform                    +0.00 [+0.00, +0.00]   +0.43 [-0.10, +0.90]
+  eps=0.01 priced                     +0.75 [+0.37, +1.06]   +0.79 [+0.36, +1.43]
+  eps=0.01 blend                      +0.75 [+0.44, +1.03]   +0.80 [+0.41, +1.39]
+  eps=0.01 max(static,online)         +1.01 [+0.82, +1.20]   +1.05 [+0.83, +1.64]
+  eps=0.01 oracle fisher              +1.43 [+1.09, +1.70]   +1.47 [+1.10, +2.19]
+  eps=0.01 local error only           +0.45 [+0.10, +0.76]   +0.49 [+0.10, +1.13]
+  eps=0.01 static layer x position    +0.21 [-0.43, +0.87]   +0.26 [-0.47, +1.00]
+  eps=0.01 old canary tau             -0.04 [-0.62, +0.22]   +0.00 [+0.00, +0.00]
+  eps=0.01 LRU+sink                   -0.03 [-0.05, +0.01]   +0.02 [-0.24, +0.58]
+  eps=0.01 uniform                    +0.00 [+0.00, +0.00]   +0.04 [-0.22, +0.62]
+  eps=0.02 priced                     +0.72 [+0.47, +1.03]   +0.81 [+0.52, +1.06]
+  eps=0.02 blend                      +0.80 [+0.57, +1.12]   +0.89 [+0.62, +1.21]
+  eps=0.02 max(static,online)         +0.84 [+0.67, +1.19]   +0.93 [+0.70, +1.14]
+  eps=0.02 oracle fisher              +1.35 [+1.19, +1.55]   +1.44 [+1.20, +1.64]
+  eps=0.02 local error only           +0.40 [+0.17, +0.75]   +0.49 [+0.22, +0.81]
+  eps=0.02 static layer x position    +0.66 [+0.42, +1.07]   +0.75 [+0.54, +1.03]
+  eps=0.02 old canary tau             -0.09 [-0.22, +0.07]   +0.00 [+0.00, +0.00]
+  eps=0.02 LRU+sink                   -0.04 [-0.15, +0.05]   +0.05 [-0.14, +0.17]
+  eps=0.02 uniform                    +0.00 [+0.00, +0.00]   +0.09 [-0.07, +0.22]
+
+traffic shift generic -> needle, eps=0.01 | violation rate before / after the shift
+  priced                     fixed 0.09 / 0.00   online 0.10 / 0.09
+  blend                      fixed 0.06 / 0.26   online 0.10 / 0.11
+  max(static,online)         fixed 0.08 / 0.15   online 0.10 / 0.10
+  oracle fisher              fixed 0.09 / 0.23   online 0.10 / 0.11
+  local error only           fixed 0.09 / 0.01   online 0.10 / 0.09
+  static layer x position    fixed 0.07 / 0.41   online 0.10 / 0.12
+  old canary tau             fixed 0.07 / 0.20   online 0.09 / 0.12
+  LRU+sink                   fixed 0.08 / 0.24   online 0.10 / 0.11
+  uniform                    fixed 0.06 / 0.26   online 0.09 / 0.11
+
+traffic shift needle -> generic, eps=0.01 | violation rate before / after the shift
+  priced                     fixed 0.05 / 0.30   online 0.10 / 0.11
+  blend                      fixed 0.08 / 0.00   online 0.10 / 0.09
+  max(static,online)         fixed 0.06 / 0.00   online 0.10 / 0.10
+  oracle fisher              fixed 0.07 / 0.00   online 0.09 / 0.09
+  local error only           fixed 0.08 / 0.29   online 0.09 / 0.11
+  static layer x position    fixed 0.09 / 0.00   online 0.09 / 0.08
+  old canary tau             fixed 0.09 / 0.02   online 0.10 / 0.08
+  LRU+sink                   fixed 0.05 / 0.00   online 0.10 / 0.09
+  uniform                    fixed 0.08 / 0.00   online 0.10 / 0.09

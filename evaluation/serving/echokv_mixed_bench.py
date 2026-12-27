@@ -57,7 +57,7 @@ def build(seqs: int, ctx: int, tiers: torch.Tensor, only_int4: bool, device: str
     table = torch.randperm(seqs * nb, device=device, generator=g).view(seqs, nb)
     for bits in (2, 4, 8):
         blocks = table[(tiers == bits).to(device)]
-        for part in blocks.split(128):
+        for part in blocks.split(128) if blocks.numel() else ():
             slots = (part[:, None] * BS + torch.arange(BS, device=device)).view(-1)
             k = torch.randn(slots.numel(), H, D, device=device, generator=g, dtype=dtype)
             store.write(k, torch.randn_like(k), slots, bits)

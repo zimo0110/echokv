@@ -64,6 +64,34 @@ def test_dense_prefill_matches_reference(case, gqa, dtype, gap, passes, monkeypa
     dense = pf.dense_passes(prefill, req_of, store.layout.block_size, DEVICE)
     assert (len(dense) > 1) == (passes > 1 and len(prefill) > 1)
     pf.prefill_attention(store, query, got, prefill, req_of, table, d**-0.5, dense=dense)
+    # The same with the chunks' own tokens exact, as the backend does it.
+    exact = pf.dense_passes(prefill, req_of, store.layout.block_size, DEVICE, exact=True)
+    kv = [torch.randn(query.shape[0], case[0], d, device=DEVICE, dtype=dtype) for _ in range(2)]
+    ref2, got2 = torch.zeros_like(query), torch.zeros_like(query)
+    pf.prefill_attention_torch(store, query, ref2, prefill, table, d**-0.5, None, req_of, *kv)
+    pf.prefill_attention(store, query, got2, prefill, req_of, table, d**-0.5, dense=exact, key=kv[0], value=kv[1])
     # bf16 inputs (flash-attention on CUDA); the interpreter truncates to bf16 instead of rounding.
     tol = 1e-5 if dtype == torch.float32 else (3e-2 if DEVICE == "cuda" else 5e-2)
     torch.testing.assert_close(got.float(), ref.float(), rtol=tol, atol=tol)
+    torch.testing.assert_close(got2.float(), ref2.float(), rtol=tol, atol=tol)
+    assert not torch.allclose(ref2, ref, atol=0.1)
+
+
+def test_own_chunk_is_read_exactly():
+    """The queries of a chunk see its own keys and values in full precision and earlier ones from the cache."""
+    h, d, ctx, nq = 2, 64, 200, 70
+    store, table, _ = build(h, d, 64, 2, [ctx], [2], seed=6)
+    g = torch.Generator().manual_seed(1)
+    q, k, v = (torch.randn(nq, h, d, generator=g).to(DEVICE) for _ in range(3))
+    old = torch.arange(ctx - nq, device=DEVICE)
+    kc, vc = store.gather(table[0].long()[old // 64], old % 64)
+    want = torch.nn.functional.scaled_dot_product_attention(
+        q.transpose(0, 1), torch.cat([kc, k]).transpose(0, 1), torch.cat([vc, v]).transpose(0, 1),
+        attn_mask=torch.arange(ctx, device=DEVICE) <= torch.arange(ctx - nq, ctx, device=DEVICE)[:, None], scale=d**-0.5,
+    ).transpose(0, 1)
+    got = torch.zeros_like(q)
+    dense = pf.dense_passes([(0, nq, ctx, 0)], [0], 64, DEVICE, exact=True) if TRITON_OK else None
+    pf.prefill_attention(store, q, got, [(0, nq, ctx, 0)], [0], table, d**-0.5, dense=dense, key=k, value=v)
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+    if TRITON_OK:  # a whole prompt in one chunk needs no dequantizing at all
+        assert pf.DensePrefill([(0, 9, 9, 0)], [0], 64, DEVICE, exact=True).own is None

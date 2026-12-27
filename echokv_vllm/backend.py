@@ -453,7 +453,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         dev = self.device
         prefill_dense = prefill_blk = prefill_off = None
         if prefill and self.use_triton:
-            prefill_dense = dense_passes(prefill, prefill_reqs, bs, dev)
+            prefill_dense = dense_passes(prefill, prefill_reqs, bs, dev, exact=True)
         elif prefill:
             blks, offs = [], []
             for r, (_, _, ctx, _) in zip(prefill_reqs, prefill):
@@ -623,7 +623,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
                 gather = None if md.prefill_blk is None else (md.prefill_blk, md.prefill_off)
                 prefill_attention(
                     store, query, output, md.prefill, md.prefill_reqs, md.block_table,
-                    self.scale, gather=gather, dense=md.prefill_dense,
+                    self.scale, gather=gather, dense=md.prefill_dense, key=key, value=value,
                 )
         if md.decode_rows is not None:
             with record_function("echokv.decode_attn"):

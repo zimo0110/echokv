@@ -1,7 +1,10 @@
 """Prefill (chunked-prefill) attention over a TieredKVCache.
 
-A prefill chunk's queries attend to the request's whole cached context,
-which the write path has already stored, this chunk included. Two paths:
+A prefill chunk's queries attend to the request's whole context: earlier
+chunks from the cache, and the chunk's own tokens as the exact keys and values
+just computed (``key``/``value``). Reading those back from the cache would build
+the hidden states of a prompt on quantized neighbours, at the tier that suits a
+reader at the *end* of the prompt: at 3 bits on average, INT2 for most of them. Two paths:
 
 * dense (Triton): one kernel dequantizes every prefill context into a packed
   buffer, then a single varlen flash-attention call covers all prefill
@@ -45,19 +48,22 @@ class DensePrefill:
     """Inputs of one dequantize + attention pass, built once per step for all layers.
 
     ``prefill`` holds (q_start, q_end, ctx, _) per request and ``req_of`` its
-    block-table row. Contexts are packed back to back in that order.
+    block-table row. Contexts are packed back to back in that order. ``exact``: the
+    chunks' own tokens will come from ``key``/``value``, so only what precedes them is dequantized.
     """
 
-    def __init__(self, prefill: list[tuple[int, int, int, int]], req_of: list[int], block_size: int, device) -> None:
+    def __init__(self, prefill: list[tuple[int, int, int, int]], req_of: list[int], block_size: int, device,
+                 exact: bool = False) -> None:
         nqs = [qe - qs for qs, qe, _, _ in prefill]
         ctxs = [ctx for _, _, ctx, _ in prefill]
         cu_q = np.array([0, *itertools.accumulate(nqs)], dtype=np.int32)
         cu_k = np.array([0, *itertools.accumulate(ctxs)], dtype=np.int32)
         # Dequantization work: (request, block index, dense row of the block's start, context length).
-        nb = -(-np.array(ctxs) // block_size)
+        read = np.array(ctxs) - np.array(nqs) if exact else np.array(ctxs)
+        nb = -(-read // block_size)
         bi = np.concatenate([np.arange(x) for x in nb])
         work = np.stack(
-            [np.repeat(req_of, nb), bi, np.repeat(cu_k[:-1], nb) + bi * block_size, np.repeat(ctxs, nb)], 1
+            [np.repeat(req_of, nb), bi, np.repeat(cu_k[:-1], nb) + bi * block_size, np.repeat(read, nb)], 1
         ).astype(np.int32)
         flat = to_device(torch.from_numpy(np.concatenate([work.reshape(-1), cu_q, cu_k])), device)
         w, n = work.size, len(prefill) + 1
@@ -72,9 +78,14 @@ class DensePrefill:
         if any(a[1] != b[0] for a, b in itertools.pairwise(prefill)):
             rows = np.concatenate([np.arange(qs, qe) for qs, qe, _, _ in prefill])
             self.rows = to_device(torch.from_numpy(rows), device)
+        self.exact = exact
+        self.own = None  # dense rows of the chunks' own tokens; None: they are all there is
+        if exact and read.any():
+            own = np.concatenate([np.arange(e - n, e) for e, n in zip(cu_k[1:].tolist(), nqs)])
+            self.own = to_device(torch.from_numpy(own), device)
 
 
-def dense_passes(prefill, req_of, block_size: int, device) -> list[DensePrefill]:
+def dense_passes(prefill, req_of, block_size: int, device, exact: bool = False) -> list[DensePrefill]:
     """A step's prefills, in passes of at most ``MAX_DENSE_TOKENS`` context tokens (or one request)."""
     passes, start, total = [], 0, 0
     for i, (_, _, ctx, _) in enumerate(prefill):
@@ -83,7 +94,7 @@ def dense_passes(prefill, req_of, block_size: int, device) -> list[DensePrefill]
             start, total = i, 0
         total += ctx
     passes.append((start, len(prefill)))
-    return [DensePrefill(prefill[a:b], req_of[a:b], block_size, device) for a, b in passes]
+    return [DensePrefill(prefill[a:b], req_of[a:b], block_size, device, exact) for a, b in passes]
 
 
 def dequant_dense(store, dense: DensePrefill, block_table, dtype) -> tuple[torch.Tensor, torch.Tensor]:
@@ -121,11 +132,19 @@ def _flash_varlen():
     return flash_attn_varlen_func, get_flash_attn_version
 
 
-def prefill_attention_dense(store, query, output, block_table, softmax_scale, dense: DensePrefill) -> None:
+def prefill_attention_dense(store, query, output, block_table, softmax_scale, dense: DensePrefill,
+                            key=None, value=None) -> None:
     """Dequantize all prefill contexts once, then one varlen flash-attention call (SDPA without it)."""
-    k, v = dequant_dense(store, dense, block_table, query.dtype)
     a, b = dense.span
-    q = query[a:b] if dense.rows is None else query[dense.rows]
+    pick = lambda x: x[a:b] if dense.rows is None else x[dense.rows]  # noqa: E731
+    q = pick(query)
+    if dense.exact and dense.own is None:
+        k, v = pick(key), pick(value)
+    else:
+        k, v = dequant_dense(store, dense, block_table, query.dtype)
+        if dense.exact:
+            k.index_copy_(0, dense.own, pick(key).to(k.dtype))
+            v.index_copy_(0, dense.own, pick(value).to(v.dtype))
     fa = _flash_varlen()
     if fa is not None and query.dtype in (torch.float16, torch.bfloat16):
         fn, version = fa
@@ -166,8 +185,13 @@ def prefill_attention(
     softmax_scale: float,
     gather: tuple[torch.Tensor, torch.Tensor] | None = None,
     dense: list[DensePrefill] | None = None,
+    key: torch.Tensor | None = None,
+    value: torch.Tensor | None = None,
 ) -> None:
     """Write attention for every prefill chunk into ``output [T, Hq, D]``.
+
+    ``key``/``value`` ``[T, H, D]``: this step's exact keys and values, used for the chunks' own
+    tokens (``dense`` must be built with ``exact``). Without them everything is read from the cache.
 
     ``gather`` is the (blk, off) index over all prefill contexts, used only
     by the PyTorch path.
@@ -176,12 +200,13 @@ def prefill_attention(
         return
     if dense is not None and _use_triton(query.device):
         for one in dense:
-            prefill_attention_dense(store, query, output, block_table, softmax_scale, one)
+            prefill_attention_dense(store, query, output, block_table, softmax_scale, one, key, value)
         return
-    prefill_attention_torch(store, query, output, prefill, block_table, softmax_scale, gather, req_of)
+    prefill_attention_torch(store, query, output, prefill, block_table, softmax_scale, gather, req_of, key, value)
 
 
-def prefill_attention_torch(store, query, output, prefill, block_table, softmax_scale, gather=None, req_of=None):
+def prefill_attention_torch(store, query, output, prefill, block_table, softmax_scale, gather=None, req_of=None,
+                            key=None, value=None):
     """Reference: gather each context, dequantize, SDPA with a bottom-right causal mask."""
     bs = store.layout.block_size
     if gather is None:
@@ -199,6 +224,9 @@ def prefill_attention_torch(store, query, output, prefill, block_table, softmax_
     k_all, v_all = k_all.to(query.dtype), v_all.to(query.dtype)
     for qs, qe, ctx, g in prefill:
         nq = qe - qs
+        if key is not None:
+            k_all[g + ctx - nq : g + ctx] = key[qs:qe].to(k_all.dtype)
+            v_all[g + ctx - nq : g + ctx] = value[qs:qe].to(v_all.dtype)
         out = F.scaled_dot_product_attention(
             query[qs:qe].transpose(0, 1).unsqueeze(0),
             k_all[g : g + ctx].transpose(0, 1).unsqueeze(0),

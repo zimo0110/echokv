@@ -6,11 +6,11 @@ so blocks are chosen, shrunk and reused all the time, as in a busy server. Three
   gsm8k      grade-school math with long worked-example prompts (different examples for every question),
              greedy, scored on the final number. Exercises prefill, decode and shrinking together.
   retrieval  needle and lookup prompts (evaluation/quality_contract/model.py): answers must match exactly.
-  drift      real text: KL(stock || config) of the next-token distribution over the last 256 tokens of each
-             passage, from the top 20 tokens (the rest counts as one). Only the end of a prompt is scored
-             because the priced tiers assume the reader is there.
+  drift      real text: vLLM is made to generate the true continuation of a long passage (echokv_force.py), one
+             token per step, and KL(stock || config) of its predictions is averaged. From the top 20 tokens;
+             the rest counts as one. Prompt logprobs would not do: a prompt chunk reads its own tokens exactly.
 
-Retrieval and drift requests answer in a few tokens and would never fill the cache by themselves, so they
+Retrieval and drift requests take few tokens and would never fill the cache by themselves, so they
 are mixed with "fillers": random prompts of the same length that keep generating.
 
     python evaluation/serving/echokv_task_quality.py --configs stock echokv-int4 echokv-3bit --out quality.json
@@ -86,7 +86,7 @@ def child(args) -> None:
     kw = dict(
         model=args.model, dtype=args.dtype, max_model_len=args.context + 512, block_size=64, max_num_seqs=args.max_num_seqs,
         kv_cache_memory_bytes=kv_cache_bytes(args.child_config, args.kv_cache_gib, args.model, args.max_num_seqs),
-        enable_prefix_caching=False, enforce_eager=args.enforce_eager,
+        enable_prefix_caching=False, enforce_eager=args.enforce_eager, logits_processors=["echokv_force:ForceTokens"],
     )
     if torch.cuda.is_available():
         kw["gpu_memory_utilization"] = float(os.environ.get("ECHOKV_GPU_UTIL", "0.7"))
@@ -140,11 +140,16 @@ def child(args) -> None:
         res["retrieval"] = {"accuracy": float(np.mean(right)), "right": right}
         state("retrieval")
     if args.passages:
+        n, jobs = args.context - args.forced, []
         texts = passages(tok, args.passages, args.context)
-        sp = SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=TOP, detokenize=False)
-        outs = under_load([(p, sp) for p in texts])
-        res["drift"] = {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.prompt_logprobs[-256:]] for o in outs],
-                        "tokens": [p[-256:] for p in texts]}
+        for p in texts:
+            jobs.append((p[:n], SamplingParams(temperature=0, max_tokens=args.forced, logprobs=TOP, ignore_eos=True, detokenize=False,
+                                               extra_args={"force": p[n:], "start": n})))
+        outs = under_load(jobs)
+        for o, p in zip(outs, texts):
+            assert list(o.outputs[0].token_ids) == p[n:], "vLLM did not generate the forced text"
+        res["drift"] = {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs],
+                        "tokens": [p[n:] for p in texts]}
         state("drift")
     with open(args.child_out, "w") as f:
         json.dump(res, f)
@@ -212,6 +217,7 @@ def main() -> None:
     p.add_argument("--shot-tokens", type=int, default=4000, help="worked examples before each question")
     p.add_argument("--retrieval", type=int, default=32, help="needle and lookup requests each")
     p.add_argument("--passages", type=int, default=32)
+    p.add_argument("--forced", type=int, default=128, help="tokens of each passage that are generated and scored")
     p.add_argument("--fillers", type=int, default=64, help="extra requests that keep the cache full, per measurement")
     p.add_argument("--lead-fillers", type=int, default=32, help="how many of them start first")
     p.add_argument("--context", type=int, default=8192, help="tokens per retrieval prompt and passage")
@@ -227,6 +233,7 @@ def main() -> None:
     for name in args.configs:
         tmp = f"{args.out}.{name}.tmp"
         env = dict(os.environ, VLLM_ALLOW_INSECURE_SERIALIZATION="1", **CONFIGS[name])
+        env["PYTHONPATH"] = os.pathsep.join([os.path.dirname(os.path.abspath(__file__)), env.get("PYTHONPATH", "")]).rstrip(os.pathsep)
         proc = subprocess.run([sys.executable, __file__, "--child-out", tmp, "--child-config", name] + sys.argv[1:], env=env)
         if not os.path.exists(tmp):  # vLLM can abort during teardown after finishing: the file is the success signal
             print(f"[{name}] FAILED (exit {proc.returncode})")

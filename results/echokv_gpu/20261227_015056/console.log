@@ -1,0 +1,156 @@
+Note that running a local entrypoint in detached mode only keeps the last triggered Modal function alive after the parent process has been killed or disconnected.
+✓ Initialized. View run at https://modal.com/apps/zoirimo/main/ap-wxCnwGuHp2sWGYt3Wk95FC
+Building image im-OxMeRqfuRhroLgVEYTCkMZ
+
+=> Step 0: FROM base
+
+=> Step 1: COPY . /
+Saving image...
+Image saved, took 1.45s
+
+Built image im-OxMeRqfuRhroLgVEYTCkMZ in 5.38s
+
+
+Building image im-dQSCuEDWCCpN5y79XP2tpr
+
+=> Step 0: FROM base
+
+=> Step 1: RUN pip install --no-deps -e /root/echokv
+Looking in indexes: http://pypi-mirror.modal.local:5555/simple
+Obtaining file:///root/echokv
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: echokv-vllm
+  Building editable for echokv-vllm (pyproject.toml): started
+  Building editable for echokv-vllm (pyproject.toml): finished with status 'done'
+  Created wheel for echokv-vllm: filename=echokv_vllm-0.1.0-0.editable-py3-none-any.whl size=7228 sha256=b5393ce744faa1da7d7f0f544e6a54d347d6756a051acedc293411ee31c3bcda
+  Stored in directory: /tmp/pip-ephem-wheel-cache-bsf10m6_/wheels/73/da/95/883c91047f316d04f7208e7520fb8959d74623392c2ad4b87c
+Successfully built echokv-vllm
+Installing collected packages: echokv-vllm
+Successfully installed echokv-vllm-0.1.0
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
+Saving image...
+Image saved, took 3.08s
+
+Built image im-dQSCuEDWCCpN5y79XP2tpr in 7.93s
+
+
+✓ Created objects.
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv/scripts/modal_bench_h100.py
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv
+├── ✓ Created Function bench.
+└── ✓ Created Function prefetch.
+== scripts/echokv_lambda_h100.sh on 1x H100, steps: setup mixed, timeout 0.25 h, run 20261227_015056
+== if this terminal disconnects: modal volume get echokv-results /20261227_015056 results/echokv_gpu/
+== downloading unsloth/Llama-3.1-8B-Instruct on CPU first
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+WARNING: The NVIDIA Driver was not detected.  GPU functionality will not be available.
+   Use the NVIDIA Container Toolkit to start this container with GPU support; see
+   https://docs.nvidia.com/datacenter/cloud-native/ .
+
+
+[1AFetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 10 files:  20%|██        | 2/10 [00:00<00:00, 19.23it/s]
+[1AFetching 10 files:  60%|██████    | 6/10 [00:00<00:00,  9.74it/s]
+[1AFetching 10 files:  60%|██████    | 6/10 [00:20<00:00,  9.74it/s]
+[1AFetching 10 files:  70%|███████   | 7/10 [00:22<00:13,  4.66s/it]
+[1AFetching 10 files:  80%|████████  | 8/10 [00:28<00:09,  4.90s/it]
+[1AFetching 10 files:  90%|█████████ | 9/10 [00:28<00:03,  3.79s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:29<00:00,  2.98s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:29<00:00,  2.93s/it]
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+index, name, memory.total [MiB], driver_version
+0, NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10
+
+[1AFetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]
+[1AFetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 1203.61it/s]
+== mixed (09:51)
+mixed-precision decode on NVIDIA H100 80GB HBM3, us per call (x plain INT4 with the same kernel)
+
+64x1024  flash-attention 103.6  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned                98.6  1.02x
+  int4                       97.0  1.00x   best 96.4 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      110.7  1.14x   best 110.0 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs            97.5  1.01x   best 97.6 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      100.5  1.04x   best 100.8 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs            97.4  1.00x   best 97.5 {'num_warps': 2, 'maxnreg': 128}
+
+16x8192  flash-attention 183.4  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               181.7  1.01x
+  int4                      179.2  1.00x   best 179.0 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      218.7  1.22x   best 215.4 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs           177.5  0.99x   best 177.6 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      189.7  1.06x   best 189.9 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           180.2  1.01x   best 180.3 {'num_warps': 2, 'maxnreg': 128}
+
+32x8192  flash-attention 354.2  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               339.3  1.01x
+  int4                      337.5  1.00x   best 337.4 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      431.2  1.28x   best 430.9 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs           341.9  1.01x   best 341.8 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      375.8  1.11x   best 375.8 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           348.2  1.03x   best 346.8 {'num_warps': 2, 'maxnreg': 128}
+
+4x32768  flash-attention 184.9  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               162.2  1.02x
+  int4                      159.0  1.00x   best 163.4 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      207.0  1.30x   best 208.9 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs           174.5  1.10x   best 174.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      177.7  1.12x   best 178.4 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           169.1  1.06x   best 169.1 {'num_warps': 2, 'maxnreg': 128}
+
+shrink INT4 blocks to INT2, one layer:
+    1 blocks  python 2.42 ms  until GPU done 2.45 ms
+    8 blocks  python 2.41 ms  until GPU done 2.44 ms
+   64 blocks  python 2.52 ms  until GPU done 2.54 ms
+# EchoKV vs stock vLLM: 20261227_095135_Llama-3.1-8B-Instruct
+
+```
+index, name, memory.total [MiB], driver_version
+0, NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10
+```
+
+```
+dbfd2037b4ea024ba221316843bf673775d4c2e8
+```
+✓ Finished downloading files to local!
+== results: /Users/zoir/dev/echokv/echokv/results/echokv_gpu/20261227_015056/
+✓ App completed. View run at https://modal.com/apps/zoirimo/main/ap-wxCnwGuHp2sWGYt3Wk95FC
+EXIT 0

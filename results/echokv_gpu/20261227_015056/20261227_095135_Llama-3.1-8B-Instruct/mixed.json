@@ -1,0 +1,203 @@
+{
+ "gpu": "NVIDIA H100 80GB HBM3",
+ "shrink": {
+  "1": {
+   "host_ms": 2.4194469999994084,
+   "total_ms": 2.4455789999997535
+  },
+  "8": {
+   "host_ms": 2.414660000000346,
+   "total_ms": 2.440357000000226
+  },
+  "64": {
+   "host_ms": 2.518843999999909,
+   "total_ms": 2.5446630000001136
+  }
+ },
+ "rows": [
+  {
+   "shape": "64x1024",
+   "num_splits": 6,
+   "flash_bf16": 103.63999605178833,
+   "us": {
+    "int4-pinned": 98.580801486969,
+    "int4": 97.00480103492737,
+    "mix-light, scattered": 110.6544017791748,
+    "mix-light, runs": 97.52960205078125,
+    "mix-heavy, scattered": 100.45119524002075,
+    "mix-heavy, runs": 97.4128007888794
+   },
+   "candidates": {
+    "int4": {
+     "{'num_warps': 2}": 113.20960521697998,
+     "{'num_warps': 4}": 170.30080556869507,
+     "{'num_warps': 2, 'maxnreg': 128}": 96.39520049095154,
+     "{'num_warps': 4, 'maxnreg': 128}": 120.60480117797852
+    },
+    "mix-light, scattered": {
+     "{'num_warps': 2}": 114.24000263214111,
+     "{'num_warps': 4}": 169.73119974136353,
+     "{'num_warps': 2, 'maxnreg': 128}": 110.0383996963501,
+     "{'num_warps': 4, 'maxnreg': 128}": 121.34239673614502
+    },
+    "mix-light, runs": {
+     "{'num_warps': 2}": 111.87360286712646,
+     "{'num_warps': 4}": 169.3071961402893,
+     "{'num_warps': 2, 'maxnreg': 128}": 97.56159782409668,
+     "{'num_warps': 4, 'maxnreg': 128}": 119.77920532226562
+    },
+    "mix-heavy, scattered": {
+     "{'num_warps': 2}": 111.15360260009766,
+     "{'num_warps': 4}": 166.81599617004395,
+     "{'num_warps': 2, 'maxnreg': 128}": 100.83999633789062,
+     "{'num_warps': 4, 'maxnreg': 128}": 118.87840032577515
+    },
+    "mix-heavy, runs": {
+     "{'num_warps': 2}": 111.48159503936768,
+     "{'num_warps': 4}": 167.4847960472107,
+     "{'num_warps': 2, 'maxnreg': 128}": 97.5488007068634,
+     "{'num_warps': 4, 'maxnreg': 128}": 119.08160448074341
+    }
+   },
+   "launch": "{'num_warps': 2, 'maxnreg': 128}"
+  },
+  {
+   "shape": "16x8192",
+   "num_splits": 32,
+   "flash_bf16": 183.41599702835083,
+   "us": {
+    "int4-pinned": 181.68480396270752,
+    "int4": 179.1584014892578,
+    "mix-light, scattered": 218.66719722747803,
+    "mix-light, runs": 177.5167942047119,
+    "mix-heavy, scattered": 189.71519470214844,
+    "mix-heavy, runs": 180.21119832992554
+   },
+   "candidates": {
+    "int4": {
+     "{'num_warps': 2}": 211.2783908843994,
+     "{'num_warps': 4}": 325.8496046066284,
+     "{'num_warps': 2, 'maxnreg': 128}": 178.985595703125,
+     "{'num_warps': 4, 'maxnreg': 128}": 228.43201160430908
+    },
+    "mix-light, scattered": {
+     "{'num_warps': 2}": 218.82400512695312,
+     "{'num_warps': 4}": 323.91679286956787,
+     "{'num_warps': 2, 'maxnreg': 128}": 215.44959545135498,
+     "{'num_warps': 4, 'maxnreg': 128}": 228.8896083831787
+    },
+    "mix-light, runs": {
+     "{'num_warps': 2}": 209.13119316101074,
+     "{'num_warps': 4}": 320.7040071487427,
+     "{'num_warps': 2, 'maxnreg': 128}": 177.60319709777832,
+     "{'num_warps': 4, 'maxnreg': 128}": 223.8095998764038
+    },
+    "mix-heavy, scattered": {
+     "{'num_warps': 2}": 209.7935914993286,
+     "{'num_warps': 4}": 317.9487943649292,
+     "{'num_warps': 2, 'maxnreg': 128}": 189.9359941482544,
+     "{'num_warps': 4, 'maxnreg': 128}": 222.81599044799805
+    },
+    "mix-heavy, runs": {
+     "{'num_warps': 2}": 209.08000469207764,
+     "{'num_warps': 4}": 318.91040802001953,
+     "{'num_warps': 2, 'maxnreg': 128}": 180.27520179748535,
+     "{'num_warps': 4, 'maxnreg': 128}": 222.28479385375977
+    }
+   },
+   "launch": "{'num_warps': 2, 'maxnreg': 128}"
+  },
+  {
+   "shape": "32x8192",
+   "num_splits": 32,
+   "flash_bf16": 354.19840812683105,
+   "us": {
+    "int4-pinned": 339.2512083053589,
+    "int4": 337.5200033187866,
+    "mix-light, scattered": 431.15200996398926,
+    "mix-light, runs": 341.9327974319458,
+    "mix-heavy, scattered": 375.79360008239746,
+    "mix-heavy, runs": 348.1616020202637
+   },
+   "candidates": {
+    "int4": {
+     "{'num_warps': 2}": 403.1583786010742,
+     "{'num_warps': 4}": 626.423978805542,
+     "{'num_warps': 2, 'maxnreg': 128}": 337.3568058013916,
+     "{'num_warps': 4, 'maxnreg': 128}": 432.1648120880127
+    },
+    "mix-light, scattered": {
+     "{'num_warps': 2}": 433.3775997161865,
+     "{'num_warps': 4}": 624.4431972503662,
+     "{'num_warps': 2, 'maxnreg': 128}": 430.8512210845947,
+     "{'num_warps': 4, 'maxnreg': 128}": 439.49761390686035
+    },
+    "mix-light, runs": {
+     "{'num_warps': 2}": 404.72960472106934,
+     "{'num_warps': 4}": 624.0880012512207,
+     "{'num_warps': 2, 'maxnreg': 128}": 341.82560443878174,
+     "{'num_warps': 4, 'maxnreg': 128}": 432.70559310913086
+    },
+    "mix-heavy, scattered": {
+     "{'num_warps': 2}": 412.11838722229004,
+     "{'num_warps': 4}": 622.1983909606934,
+     "{'num_warps': 2, 'maxnreg': 128}": 375.75840950012207,
+     "{'num_warps': 4, 'maxnreg': 128}": 433.48798751831055
+    },
+    "mix-heavy, runs": {
+     "{'num_warps': 2}": 410.2735996246338,
+     "{'num_warps': 4}": 622.6287841796875,
+     "{'num_warps': 2, 'maxnreg': 128}": 346.7711925506592,
+     "{'num_warps': 4, 'maxnreg': 128}": 431.5567970275879
+    }
+   },
+   "launch": "{'num_warps': 2, 'maxnreg': 128}"
+  },
+  {
+   "shape": "4x32768",
+   "num_splits": 32,
+   "flash_bf16": 184.88800525665283,
+   "us": {
+    "int4-pinned": 162.16000318527222,
+    "int4": 159.03359651565552,
+    "mix-light, scattered": 207.0255994796753,
+    "mix-light, runs": 174.5471954345703,
+    "mix-heavy, scattered": 177.7135968208313,
+    "mix-heavy, runs": 169.1424012184143
+   },
+   "candidates": {
+    "int4": {
+     "{'num_warps': 2}": 197.4112033843994,
+     "{'num_warps': 4}": 308.55040550231934,
+     "{'num_warps': 2, 'maxnreg': 128}": 163.35519552230835,
+     "{'num_warps': 4, 'maxnreg': 128}": 215.11199474334717
+    },
+    "mix-light, scattered": {
+     "{'num_warps': 2}": 211.73439025878906,
+     "{'num_warps': 4}": 306.3407897949219,
+     "{'num_warps': 2, 'maxnreg': 128}": 208.9184045791626,
+     "{'num_warps': 4, 'maxnreg': 128}": 214.28959369659424
+    },
+    "mix-light, runs": {
+     "{'num_warps': 2}": 196.91519737243652,
+     "{'num_warps': 4}": 303.766393661499,
+     "{'num_warps': 2, 'maxnreg': 128}": 174.0671992301941,
+     "{'num_warps': 4, 'maxnreg': 128}": 212.13440895080566
+    },
+    "mix-heavy, scattered": {
+     "{'num_warps': 2}": 197.01600074768066,
+     "{'num_warps': 4}": 300.9743928909302,
+     "{'num_warps': 2, 'maxnreg': 128}": 178.38879823684692,
+     "{'num_warps': 4, 'maxnreg': 128}": 211.69919967651367
+    },
+    "mix-heavy, runs": {
+     "{'num_warps': 2}": 196.68320417404175,
+     "{'num_warps': 4}": 304.24959659576416,
+     "{'num_warps': 2, 'maxnreg': 128}": 169.0768003463745,
+     "{'num_warps': 4, 'maxnreg': 128}": 211.69919967651367
+    }
+   },
+   "launch": "{'num_warps': 2, 'maxnreg': 128}"
+  }
+ ]
+}

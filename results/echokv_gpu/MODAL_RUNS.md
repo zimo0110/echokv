@@ -16,6 +16,7 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261103_143942/` | 1x H100 (requested as `H100!`; this script did not yet write gpus.txt) | round 7 graphs script: unit profile short latency | all passed |
 | `20261226_231633/` | 1x H100 80GB HBM3 (driver 620.70) | `fast-decode`, `echokv_lambda_h100.sh`: setup check kernel short | all passed; code = commit `3ec2cb1` (not yet committed then, so `code.txt` is empty); cost $0.86; `console.log` is the whole session |
 | `20261226_234034/` | 1x H100 80GB HBM3 (driver 620.70) | `fast-decode`, `echokv_lambda_h100.sh`: setup profile out1k latency quality; stock, INT4, live 6-bit | all passed; commit `5bacff1`; cost $1.83; traces in `profile_traces/` |
+| `20261227_015056/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup mixed (mixed-precision decode, shrinking) | passed; commit `dbfd203`; cost $0.16 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

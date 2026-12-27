@@ -67,11 +67,19 @@ that on this test, so finding a task that INT4 fails is as important as better m
 | Any rule that picks 2, 4 or 8 bits per layer | none in the kernels: each block's tier is read at run time |
 | A different measurement | `canary.py` only, if it uses the queries and keys already collected |
 | Choosing per block instead of per layer | the kernels already handle mixed blocks; the host code that opens blocks must change |
-| Moving memory from one layer to another | cache layout change: today every layer has its own fixed budget |
+| Moving memory from one layer to another | one chunk pool for all layers, and a small change to how the kernels turn a chunk id into an address. vLLM already allocates all layers as one buffer, so no fork should be needed (from reading vLLM's code; not tried) |
 | New precisions (3 or 6 bits), or a precision per head | new storage format and new kernels |
 
 Speed differs little between tiers. One decode call for 64 sequences of 1K tokens takes 94 us at INT2,
 98 at INT4 and 109 at INT8 on an H100. What a lower tier buys is room for more tokens.
+
+**Mixing tiers inside a sequence** (same memory as plain INT4, on an H100): 4-30% slower to read than
+plain INT4 when tiers are scattered, 0-10% when each tier sits in long runs. If two choices are about
+equally good, prefer the one that keeps neighbouring blocks at the same tier.
+
+**Shrinking a stored block** is not ready to be used often. Today it only goes to INT2 and takes about
+2.4 ms per layer, or about 80 ms for 32 layers, whether it shrinks 1 block or 64. It needs to be
+batched across layers, and an INT8 to INT4 version has to be written.
 
 **Watch the memory budget.** A layer at INT8 under a 6-bit budget does not fit once the cache is full,
 and its old blocks drop to INT2. Check `demoted_blocks` before trusting a quality number.

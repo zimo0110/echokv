@@ -12,13 +12,11 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 
 ## Where things stand
 
-- `main` (0cb1619) = round 7: decode steps replay as full CUDA graphs. Validated on the DGX
-  Spark and one H100.
+- `main` = round 7 (0cb1619, decode steps replay as full CUDA graphs) + `decode-speed` + `fast-decode`.
+  Below, "`main`'s kernel" means round 7's.
 - `decode-speed` (9a2a66b) = `main` + one commit that rewrites the decode kernel.
-  **It has never run on a GPU**: no speed number, and not even a real GPU compile.
-  The CPU tests,
-  CPU end-to-end test and Triton-interpreter suite pass (rechecked 2026-12-26).
-- `fast-decode` (from `decode-speed`) = new decode, dequantize and startup-tuning code, a new page
+  Never run on a GPU by itself; `fast-decode` replaced its kernel.
+- `fast-decode` (merged into `main` on 2026-12-27) = new decode, dequantize and startup-tuning code, a new page
   layout, and fixes from a full audit. **Runs on one H100, passes every GPU test there, and beats
   stock on throughput in every test so far** (1.29-1.52x). See the next two sections.
 - The other branches (`async-h2d`, `fused-prefill`, `round5`, `round6`, `round7`) are merged history.
@@ -50,6 +48,10 @@ One run per config.
 - **That tau 0.003 quality was measured without checking for memory pressure.** 7.6 average bits do not
   fit a 6-bit budget: once the pool is full, old blocks are demoted to INT2, which costs quality.
 - INT4's loss is the same at 8K context (+0.0049) as at 2K (+0.0050).
+- **Mixed tiers, kernel only (`20261227_015056/`):** at INT4's memory, scattered INT8/INT4/INT2 blocks
+  read 4-30% slower than plain INT4; tiers in long runs, 0-10%.
+- **Shrinking blocks to INT2 costs about 2.4 ms per layer, whatever the count,** so about 80 ms over 32
+  layers. It must be batched across layers before anything shrinks blocks routinely.
 
 First look, 256 x (1K in, 256 out) and the decode kernel alone:
 

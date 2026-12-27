@@ -412,6 +412,28 @@ from `graphs_latency.json`:
   about 2 GiB at vLLM's default of 1,024 sequences, sits outside the 8 GiB.
   The benchmark drivers now count it.
 
+## GPU: one Modal H100, mixed-precision caches (2026-12-27, commit `dbfd203`)
+
+Decode kernel on caches that take plain INT4's memory, so each INT8 block is paid for by two INT2
+blocks. Llama-3.1-8B shapes, random data, µs per layer and step (× plain INT4 with the same kernel).
+Raw files: `results/echokv_gpu/20261227_015056/`; script: `evaluation/serving/echokv_mixed_bench.py`.
+
+| blocks at INT8 / INT4 / INT2 | order in a sequence | 64 × 1K | 16 × 8K | 32 × 8K | 4 × 32K |
+|---|---|---:|---:|---:|---:|
+| *flash-attention, bf16* | | *104* | *183* | *354* | *185* |
+| all INT4 | | 97 | 179 | 338 | 159 |
+| 1/8, 5/8, 2/8 | scattered | 111 (1.14×) | 219 (1.22×) | 431 (1.28×) | 207 (1.30×) |
+| 1/8, 5/8, 2/8 | one run per tier | 98 (1.01×) | 178 (0.99×) | 342 (1.01×) | 175 (1.10×) |
+| 1/3, 0, 2/3 | scattered | 100 (1.04×) | 190 (1.06×) | 376 (1.11×) | 178 (1.12×) |
+| 1/3, 0, 2/3 | one run per tier | 97 (1.00×) | 180 (1.01×) | 348 (1.03×) | 169 (1.06×) |
+
+- **Scattered tiers cost 4–30%; tiers in long runs cost 0–10%.** The kernel that reads tiers at run
+  time is as fast on plain INT4 as the one compiled for INT4 only.
+- The launch config tuned on INT4 is also the best one for every mix.
+- **Shrinking blocks is slow:** `_demote_lru` takes 2.4 ms per layer for 1 or 8 blocks and 2.5 ms for
+  64. Over 32 layers that is about 80 ms in one step, against 12 ms per token for stock at 8K with 16
+  users. Any method that shrinks blocks often needs it batched across layers first.
+
 ## GPU: one Modal H100, `fast-decode` against stock, INT4 and live (2026-12-27, commit `5bacff1`)
 
 Llama-3.1-8B, 8 GiB KV per config, EchoKV's residual buffer included. One run per config. "Live" is

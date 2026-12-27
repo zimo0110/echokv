@@ -48,6 +48,31 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Quality at a fixed memory budget: Llama-3.1-8B, 8K and 32K prompts (2026-12-27, branch `quality-contract`)
+
+Simulated quantization in Hugging Face (fp32, no vLLM), one Modal H100, $3 including a trial. 87 requests, calibrated
+once on 8 other requests at 8K. Damage is mean output KL; the table gives **INT4's damage divided by the method's**
+(above 1 is better than INT4, [90% interval]). Full table: `evaluation/quality_contract/results/llama8_budget_long.txt`;
+script: `scripts/modal_quality_contract.py`.
+
+| average bits, method | 8K ordinary text (12) | 8K needle (16) | 8K lookup (16) | 32K ordinary text (11) | 32K needle (16) | 32K lookup (16) |
+|---|---:|---:|---:|---:|---:|---:|
+| *INT4's KL (nats/token)* | *.0016* | *.0003* | *.0001* | *.0017* | *.0004* | *.0002* |
+| 4.0, our blocks, memory shared across layers | **12.5** [9.9, 16] | **28** [17, 43] | **21** [13, 35] | **11.4** [7.5, 22] | **137** [75, 237] | **22** [7, 46] |
+| 4.0, our blocks, 4 bits per layer (today's layout) | 12.3 [9.1, 17] | 13 [8, 20] | 2.5 [1.6, 4.1] | 5.5 [3.4, 12] | 120 [65, 215] | 1.3 [0.3, 20] |
+| 4.0, same mix, oldest blocks shrunk first | 0.05 | 0.10 | 0.03 | 0.06 | 0.10 | 0.11 |
+| 4.0, the same but the first block kept | 2.4 [2.0, 3.2] | 0.6 | 0.6 | 1.0 [0.6, 2.1] | 1.1 | 0.3 |
+| 3.5, our blocks, shared | 5.8 [4.6, 7.4] | 11 | 6.2 | 4.2 [2.7, 8.4] | 78 | 21 |
+| 3.5, our blocks, 3.5 bits per layer | 2.6 [1.9, 3.6] | 10 | 1.1 | 1.5 [0.9, 2.9] | 47 | 0.4 |
+
+- **Shared memory at 4 bits beat INT4 on 87 of 87 requests.** Its mix is 7% INT8, 80% INT4, 13% INT2.
+- **At 4 bits per layer most of the gain on ordinary text is already there** (87 requests, worse than INT4 on 3), so the
+  shared pool is not needed for a first version. It matters more at 32K and below 4 bits.
+- **No task shows a benefit yet.** INT4 answered all 64 retrieval questions correctly, and so did every other setting,
+  including oldest-first. INT4 loses only 0.0016 nats here, so what can be gained at INT4's memory is small.
+- Payload bits only. Scales and minimums add about 1 bit, so 3.5 bits is about 10% less memory than INT4, not 12.5%.
+- Not measured: speed, the plugin itself, shrinking blocks that were first written at INT8 on 8B.
+
 ## GPU: DGX Spark (GB10), Llama-3.1-8B-Instruct, bf16
 
 Raw files: [`results/echokv_gpu/dgx_spark_Llama-3.1-8B-Instruct/`](results/echokv_gpu/dgx_spark_Llama-3.1-8B-Instruct/).

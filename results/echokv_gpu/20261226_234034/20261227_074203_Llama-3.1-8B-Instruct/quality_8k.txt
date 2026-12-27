@@ -1,0 +1,7 @@
+
+unsloth/Llama-3.1-8B-Instruct   stock NLL 1.8352
+config                 ΔNLL   bits  tiers
+int8                +0.0001    8.0  8:32
+int4                +0.0049    4.0  4:32
+tau=0.003,mem=6     +0.0003   7.62  4:3 8:29
+tau=0.01,mem=6      +0.0049    4.0  4:32

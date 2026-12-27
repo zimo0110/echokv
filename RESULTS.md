@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-12-26.
+Last updated: 2026-12-27.
 
 ## TL;DR
 
@@ -411,6 +411,49 @@ from `graphs_latency.json`:
 - **EchoKV used more memory than stock in these runs:** its residual buffer,
   about 2 GiB at vLLM's default of 1,024 sequences, sits outside the 8 GiB.
   The benchmark drivers now count it.
+
+## GPU: one Modal H100, `fast-decode` against stock, INT4 and live (2026-12-27, commit `5bacff1`)
+
+Llama-3.1-8B, 8 GiB KV per config, EchoKV's residual buffer included. One run per config. "Live" is
+the controller at its default tau (0.01) with a 6-bit budget. Raw files, GPU traces included:
+`results/echokv_gpu/20261226_234034/`.
+
+**Throughput,** 256 × (1,024 in, 1,024 out):
+
+| config | KV tokens | out tok/s | speed |
+|---|---:|---:|---:|
+| stock vLLM (bf16) | 65,536 | 3,530 | 1.00× |
+| EchoKV INT4 | 195,072 (2.98×) | 5,356 | **1.52×** |
+| live, 6-bit budget | 139,456 (2.13×) | 5,136 | 1.45×, every layer at INT4 |
+
+**Serving latency,** 8,192-token prompts, 256 out, 16 users, medians in ms:
+
+| config | out tok/s | TTFT | TPOT | E2E | E2E p99 |
+|---|---:|---:|---:|---:|---:|
+| stock | 463 | 4,794 | **12** | 7,877 | 11,262 |
+| EchoKV INT4 | 614 (**1.33×**) | **1,316** | 21 | **6,638** | 9,178 |
+| live, 6-bit budget | 615 (**1.33×**) | **1,306** | 21 | **6,616** | 9,121 |
+
+Round 7, in its own session: 0.96× throughput, TPOT 33 ms and E2E 9,454 ms for INT4.
+
+**Profile,** 64 × (1K in, 128 out): wall 3.6 s stock, 2.9 s INT4, 2.9 s live. The decode kernel takes
+436 ms, down from 1,077 ms in round 7; stock's flash-attention (prefill and decode) takes 526 ms.
+
+**Quality,** WikiText-103, ΔNLL against stock (live at interval 8, 6-bit budget):
+
+| config | 2K context | 8K context | bits | layers |
+|---|---:|---:|---:|---|
+| stock NLL | 1.8860 | 1.8352 | | |
+| INT8 | −0.0006 | +0.0001 | 8.0 | |
+| INT4 | +0.0050 | +0.0049 | 4.0 | |
+| live τ=0.003 | +0.0002 | +0.0003 | 7.6 | 29 at INT8, 3 at INT4 |
+| live τ=0.01 | +0.0050 | +0.0049 | 4.0 | all INT4 |
+
+- The controller reacts, but only to nearly all INT8 or all INT4 here, so it does not yet beat either
+  fixed setting. Taus between 0.003 and 0.005 are untested.
+- Live τ=0.003 chose the same layers at both contexts.
+- 7.6 bits do not fit a 6-bit budget once the cache is full: old blocks then drop to INT2. This test
+  did not record whether that happened, so do not read it as quality under load.
 
 ## GPU: one Modal H100, `fast-decode` first look (2026-12-26)
 

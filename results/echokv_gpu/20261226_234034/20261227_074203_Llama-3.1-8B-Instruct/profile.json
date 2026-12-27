@@ -1,0 +1,476 @@
+{
+ "stock": {
+  "wall_s": 3.6296277400000037,
+  "trace_dir": "/root/echokv/results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/profile_traces/stock",
+  "trace": "rank0.1798357415867744887.pt.trace.json.gz",
+  "gpu_busy_ms": 3547.0,
+  "scopes": {},
+  "top_kernels": [
+   {
+    "name": "nvjet_sm90_tst_192x192_64x4_2x1_v_bz_coopB_TNN",
+    "ms": 690.8,
+    "calls": 256
+   },
+   {
+    "name": "void cutlass::device_kernel<flash::enable_sm90_or_later<flash::FlashAttnFwdSm90<flash::Col",
+    "ms": 525.9,
+    "calls": 8256
+   },
+   {
+    "name": "nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT",
+    "ms": 373.3,
+    "calls": 256
+   },
+   {
+    "name": "nvjet_sm90_tst_224x64_64x5_2x1_v_bz_TNN",
+    "ms": 320.0,
+    "calls": 3968
+   },
+   {
+    "name": "nvjet_sm90_tst_128x8_64x12_2x1_v_bz_TNT",
+    "ms": 317.9,
+    "calls": 4032
+   },
+   {
+    "name": "nvjet_sm90_tst_64x8_64x16_2x1_v_bz_splitK_TNT",
+    "ms": 218.9,
+    "calls": 8064
+   },
+   {
+    "name": "nvjet_sm90_tst_256x152_64x4_1x2_h_bz_coopA_TNT",
+    "ms": 154.8,
+    "calls": 160
+   },
+   {
+    "name": "nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_TNT",
+    "ms": 89.6,
+    "calls": 2048
+   },
+   {
+    "name": "nvjet_sm90_tst_64x56_64x14_2x1_v_bz_splitK_TNT",
+    "ms": 83.5,
+    "calls": 1920
+   },
+   {
+    "name": "nvjet_sm90_tst_64x8_64x16_4x1_v_bz_TNT",
+    "ms": 82.4,
+    "calls": 4032
+   },
+   {
+    "name": "triton_poi_fused_mul_silu_slice_1",
+    "ms": 77.9,
+    "calls": 8256
+   },
+   {
+    "name": "nvjet_sm90_tst_64x56_64x14_4x1_v_bz_TNT",
+    "ms": 68.8,
+    "calls": 3840
+   },
+   {
+    "name": "nvjet_sm90_tst_192x208_64x4_2x1_v_bz_coopB_TNT",
+    "ms": 64.8,
+    "calls": 32
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_2",
+    "ms": 47.3,
+    "calls": 8256
+   },
+   {
+    "name": "nvjet_sm90_tst_384x8_64x4_2x1_v_bz_TNT",
+    "ms": 45.4,
+    "calls": 127
+   },
+   {
+    "name": "nvjet_sm90_tst_48x64_64x15_2x1_v_bz_TNN",
+    "ms": 42.3,
+    "calls": 2048
+   },
+   {
+    "name": "nvjet_sm90_tst_256x160_64x4_2x1_v_bz_coopA_TNT",
+    "ms": 41.5,
+    "calls": 64
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_0",
+    "ms": 34.7,
+    "calls": 8256
+   },
+   {
+    "name": "void vllm::reshape_and_cache_flash_kernel<__nv_bfloat16, __nv_bfloat16, (vllm::Fp8KVCacheD",
+    "ms": 32.7,
+    "calls": 8256
+   },
+   {
+    "name": "triton_poi_fused_3",
+    "ms": 30.2,
+    "calls": 7998
+   },
+   {
+    "name": "nvjet_sm90_tst_64x32_64x16_1x2_h_bz_TNT",
+    "ms": 29.7,
+    "calls": 2048
+   },
+   {
+    "name": "nvjet_sm90_tst_512x64_64x2_2x1_v_bz_coopB_TNN",
+    "ms": 24.0,
+    "calls": 65
+   },
+   {
+    "name": "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16",
+    "ms": 23.8,
+    "calls": 12096
+   },
+   {
+    "name": "void cutlass::device_kernel<flash::FlashAttnFwdCombine<cute::tuple<cute::C<8>, cute::C<128",
+    "ms": 23.5,
+    "calls": 8032
+   },
+   {
+    "name": "nvjet_sm90_tst_512x56_64x2_2x1_v_bz_coopA_TNT",
+    "ms": 22.5,
+    "calls": 61
+   }
+  ]
+ },
+ "echokv-int4": {
+  "wall_s": 2.933939860999999,
+  "trace_dir": "/root/echokv/results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/profile_traces/echokv-int4",
+  "trace": "rank0.1798357522181679871.pt.trace.json.gz",
+  "gpu_busy_ms": 2777.3,
+  "scopes": {
+   "echokv.build": {
+    "cpu_ms": 188.5,
+    "gpu_ms": 15.2,
+    "calls": 132
+   },
+   "echokv.canary": {
+    "cpu_ms": 5.6,
+    "gpu_ms": 5.4,
+    "calls": 2
+   },
+   "echokv.decode_attn": {
+    "cpu_ms": 25.9,
+    "gpu_ms": 9.2,
+    "calls": 128
+   },
+   "echokv.prefill_attn": {
+    "cpu_ms": 56.6,
+    "gpu_ms": 72.6,
+    "calls": 160
+   },
+   "echokv.write": {
+    "cpu_ms": 51.5,
+    "gpu_ms": 0.0,
+    "calls": 160
+   },
+   "echokv.write.k_finalize": {
+    "cpu_ms": 27.6,
+    "gpu_ms": 10.3,
+    "calls": 160
+   },
+   "echokv.write.tokens": {
+    "cpu_ms": 18.2,
+    "gpu_ms": 30.8,
+    "calls": 160
+   }
+  },
+  "top_kernels": [
+   {
+    "name": "nvjet_sm90_tst_192x192_64x4_2x1_v_bz_coopB_TNN",
+    "ms": 617.2,
+    "calls": 192
+   },
+   {
+    "name": "_decode_kernel",
+    "ms": 435.7,
+    "calls": 4192
+   },
+   {
+    "name": "nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT",
+    "ms": 334.2,
+    "calls": 192
+   },
+   {
+    "name": "nvjet_sm90_tst_224x64_64x5_2x1_v_bz_TNN",
+    "ms": 326.1,
+    "calls": 3968
+   },
+   {
+    "name": "nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_TNT",
+    "ms": 173.2,
+    "calls": 3968
+   },
+   {
+    "name": "nvjet_sm90_tst_256x160_64x4_2x1_v_bz_coopA_TNT",
+    "ms": 154.3,
+    "calls": 32
+   },
+   {
+    "name": "nvjet_sm90_tst_256x160_64x4_1x2_h_bz_coopA_TNT",
+    "ms": 132.6,
+    "calls": 96
+   },
+   {
+    "name": "nvjet_sm90_tst_48x64_64x15_2x1_v_bz_TNN",
+    "ms": 81.8,
+    "calls": 3968
+   },
+   {
+    "name": "triton_poi_fused_mul_silu_slice_1",
+    "ms": 67.3,
+    "calls": 4224
+   },
+   {
+    "name": "nvjet_sm90_tst_64x32_64x16_1x2_h_bz_TNT",
+    "ms": 67.2,
+    "calls": 3968
+   },
+   {
+    "name": "void cutlass::device_kernel<flash::enable_sm90_or_later<flash::FlashAttnFwdSm90<flash::Col",
+    "ms": 49.7,
+    "calls": 160
+   },
+   {
+    "name": "_write_tokens_kernel",
+    "ms": 46.7,
+    "calls": 4224
+   },
+   {
+    "name": "nvjet_sm90_tst_512x64_64x2_2x1_v_bz_coopB_TNN",
+    "ms": 46.5,
+    "calls": 125
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_2",
+    "ms": 39.2,
+    "calls": 4224
+   },
+   {
+    "name": "_merge_kernel",
+    "ms": 37.7,
+    "calls": 4192
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_0",
+    "ms": 26.0,
+    "calls": 4224
+   },
+   {
+    "name": "triton_poi_fused_3",
+    "ms": 22.6,
+    "calls": 4092
+   },
+   {
+    "name": "_finalize_k_kernel",
+    "ms": 21.6,
+    "calls": 4224
+   },
+   {
+    "name": "void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, long, unsigne",
+    "ms": 16.8,
+    "calls": 4064
+   },
+   {
+    "name": "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT",
+    "ms": 15.4,
+    "calls": 96
+   },
+   {
+    "name": "triton_poi_fused_4",
+    "ms": 10.1,
+    "calls": 4092
+   },
+   {
+    "name": "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16",
+    "ms": 10.0,
+    "calls": 4096
+   },
+   {
+    "name": "_gumbel_sample_kernel",
+    "ms": 9.4,
+    "calls": 132
+   },
+   {
+    "name": "_dequant_kernel",
+    "ms": 4.9,
+    "calls": 160
+   },
+   {
+    "name": "nvjet_sm90_tst_256x48_64x5_4x1_v_bz_TNT",
+    "ms": 2.6,
+    "calls": 32
+   }
+  ]
+ },
+ "echokv-live-mem6": {
+  "wall_s": 2.91710819299999,
+  "trace_dir": "/root/echokv/results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/profile_traces/echokv-live-mem6",
+  "trace": "rank0.1798357598604666594.pt.trace.json.gz",
+  "gpu_busy_ms": 2778.0,
+  "scopes": {
+   "echokv.build": {
+    "cpu_ms": 185.3,
+    "gpu_ms": 14.9,
+    "calls": 132
+   },
+   "echokv.canary": {
+    "cpu_ms": 5.7,
+    "gpu_ms": 5.5,
+    "calls": 2
+   },
+   "echokv.decode_attn": {
+    "cpu_ms": 25.6,
+    "gpu_ms": 9.3,
+    "calls": 128
+   },
+   "echokv.prefill_attn": {
+    "cpu_ms": 55.5,
+    "gpu_ms": 72.4,
+    "calls": 160
+   },
+   "echokv.write": {
+    "cpu_ms": 51.7,
+    "gpu_ms": 0.0,
+    "calls": 160
+   },
+   "echokv.write.k_finalize": {
+    "cpu_ms": 27.7,
+    "gpu_ms": 10.4,
+    "calls": 160
+   },
+   "echokv.write.tokens": {
+    "cpu_ms": 18.4,
+    "gpu_ms": 31.0,
+    "calls": 160
+   }
+  },
+  "top_kernels": [
+   {
+    "name": "nvjet_sm90_tst_192x192_64x4_2x1_v_bz_coopB_TNN",
+    "ms": 618.9,
+    "calls": 192
+   },
+   {
+    "name": "_decode_kernel",
+    "ms": 433.3,
+    "calls": 4192
+   },
+   {
+    "name": "nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT",
+    "ms": 335.1,
+    "calls": 192
+   },
+   {
+    "name": "nvjet_sm90_tst_224x64_64x5_2x1_v_bz_TNN",
+    "ms": 324.8,
+    "calls": 3968
+   },
+   {
+    "name": "nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_TNT",
+    "ms": 173.4,
+    "calls": 3968
+   },
+   {
+    "name": "nvjet_sm90_tst_256x160_64x4_2x1_v_bz_coopA_TNT",
+    "ms": 155.1,
+    "calls": 32
+   },
+   {
+    "name": "nvjet_sm90_tst_256x160_64x4_1x2_h_bz_coopA_TNT",
+    "ms": 133.3,
+    "calls": 96
+   },
+   {
+    "name": "nvjet_sm90_tst_48x64_64x15_2x1_v_bz_TNN",
+    "ms": 82.0,
+    "calls": 3968
+   },
+   {
+    "name": "triton_poi_fused_mul_silu_slice_1",
+    "ms": 67.4,
+    "calls": 4224
+   },
+   {
+    "name": "nvjet_sm90_tst_64x32_64x16_1x2_h_bz_TNT",
+    "ms": 66.2,
+    "calls": 3968
+   },
+   {
+    "name": "void cutlass::device_kernel<flash::enable_sm90_or_later<flash::FlashAttnFwdSm90<flash::Col",
+    "ms": 50.0,
+    "calls": 160
+   },
+   {
+    "name": "_write_tokens_kernel",
+    "ms": 46.9,
+    "calls": 4224
+   },
+   {
+    "name": "nvjet_sm90_tst_512x64_64x2_2x1_v_bz_coopB_TNN",
+    "ms": 46.5,
+    "calls": 125
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_2",
+    "ms": 39.5,
+    "calls": 4224
+   },
+   {
+    "name": "_merge_kernel",
+    "ms": 37.5,
+    "calls": 4192
+   },
+   {
+    "name": "triton_red_fused_fused_add_rms_norm_0",
+    "ms": 26.0,
+    "calls": 4224
+   },
+   {
+    "name": "triton_poi_fused_3",
+    "ms": 22.6,
+    "calls": 4092
+   },
+   {
+    "name": "_finalize_k_kernel",
+    "ms": 22.1,
+    "calls": 4224
+   },
+   {
+    "name": "void at::native::(anonymous namespace)::indexSelectSmallIndex<c10::BFloat16, long, unsigne",
+    "ms": 16.8,
+    "calls": 4064
+   },
+   {
+    "name": "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT",
+    "ms": 15.6,
+    "calls": 96
+   },
+   {
+    "name": "triton_poi_fused_4",
+    "ms": 10.2,
+    "calls": 4092
+   },
+   {
+    "name": "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16",
+    "ms": 10.1,
+    "calls": 4096
+   },
+   {
+    "name": "_gumbel_sample_kernel",
+    "ms": 8.7,
+    "calls": 132
+   },
+   {
+    "name": "_dequant_kernel",
+    "ms": 4.9,
+    "calls": 160
+   },
+   {
+    "name": "nvjet_sm90_tst_256x48_64x5_4x1_v_bz_TNT",
+    "ms": 2.6,
+    "calls": 32
+   }
+  ]
+ }
+}

@@ -7,7 +7,7 @@ vLLM 0.32.0 with no fork.
 **Goal: something that really works in vLLM, not paper numbers.** Decide technical questions by
 measuring, and compare against stock vLLM.
 
-Status below is as of 2026-12-26.
+Status below is as of 2026-12-27.
 Update this file when a new round lands. Full numbers live in [RESULTS.md](RESULTS.md).
 
 ## Where things stand
@@ -20,7 +20,7 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
   CPU end-to-end test and Triton-interpreter suite pass (rechecked 2026-12-26).
 - `fast-decode` (from `decode-speed`, local only) = new decode, dequantize and startup-tuning code, a new page
   layout, and fixes from a full audit. **Runs on one H100, passes every GPU test there, and beats
-  stock on the workload round 7 lost** (1.29x). See the next two sections.
+  stock on throughput in every test so far** (1.29-1.52x). See the next two sections.
 - The other branches (`async-h2d`, `fused-prefill`, `round5`, `round6`, `round7`) are merged history.
 
 ### What works
@@ -32,9 +32,26 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Latest run: fast-decode, first look, one H100, Llama-3.1-8B, 8 GiB KV (2026-12-26)
+### Latest runs: fast-decode, one H100, Llama-3.1-8B, 8 GiB KV (2026-12-26/27)
 
-Raw files: `results/echokv_gpu/20261226_231633/`. One run per config.
+Raw files: `results/echokv_gpu/20261226_231633/` (kernel, 1K/256) and `20261226_234034/` (the rest).
+One run per config.
+
+| | stock | INT4 | live, 6-bit budget |
+|---|---:|---:|---:|
+| throughput, 1K in / 1K out (tok/s) | 3,530 | 5,356 (**1.52x**) | 5,136 (1.45x) |
+| throughput, 8K in / 256 out, 16 users (tok/s) | 463 | 614 (**1.33x**) | 615 (1.33x) |
+| the same: median TTFT / time per token / end to end (ms) | 4,794 / **12** / 7,877 | **1,316** / 21 / **6,638** | 1,306 / 21 / 6,616 |
+| profile, 64 x (1K in, 128 out): wall | 3.6 s | 2.9 s (decode kernel 436 ms, 1,077 in round 7) | 2.9 s |
+
+- **Live still does not beat INT4.** At the default tau (0.01) it is INT4 in all 32 layers. At tau 0.003
+  it puts 29 layers at INT8 and recovers INT4's loss (+0.0002 against +0.0050 nats), which is
+  all-INT8 in all but name.
+- **That tau 0.003 quality was measured without checking for memory pressure.** 7.6 average bits do not
+  fit a 6-bit budget: once the pool is full, old blocks are demoted to INT2, which costs quality.
+- INT4's loss is the same at 8K context (+0.0049) as at 2K (+0.0050).
+
+First look, 256 x (1K in, 256 out) and the decode kernel alone:
 
 | | stock | round 7 (`main`) | `fast-decode` INT4 |
 |---|---:|---:|---:|
@@ -87,23 +104,23 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 
 ### Not proven yet (say so when reporting results)
 
-- **Quality has only been measured as perplexity on 2,048-token WikiText passages.** The plugin has
-  no task-accuracy result (GSM8K, HotpotQA, RULER) and no quality result at long context, although
+- **Quality has only been measured as perplexity on WikiText, at 2K and 8K context.** The plugin has
+  no task-accuracy result (GSM8K, HotpotQA, RULER) and no quality result past 8K, although
   its best speedups are at 32K-128K. The old task scores used a different quantizer and code path.
-- **GPU quality has not been rerun since round 6.** Round 7 checked only unit tests, end-to-end
-  tests and graphs-vs-eager text.
 - **Throughput prompts are random tokens**, not real text.
 - **8 GiB of KV is a deliberately small budget** (stock fits ~7 requests of 8K). With more memory,
   the capacity advantage shrinks; at 4 users on the Spark EchoKV only ties stock.
 - **70B speed after CUDA graphs is unknown.** Before them, 70B INT4 at 16 users did 147 tok/s
   against 252, with time per output token of 86 ms against 39.
 - **Live vs static INT4:** no win anywhere, and live was slower on 8B at 32K (0.93x against 1.05x
-  stock, round 6, H200).
+  stock, round 6, H200) and at 1K in / 1K out (1.45x against 1.52x, 6-bit budget).
+- **Quality under memory pressure** (blocks demoted to INT2) has not been measured.
 
 ### Next steps
 
 1. **Finish measuring `fast-decode` on one H100** with `scripts/echokv_lambda_h100.sh`, on Modal
-   (`--script fast`) or plain Ubuntu. `check`, `kernel` and `short` are done.
+   (`--script fast`) or plain Ubuntu. Left: `out8k`,
+   `cap7`, `prefix`, 32 users.
    - It stops before the benchmarks if the GPU tests fail, times `main`'s kernel next to the new
      one, and writes `SUMMARY.md`.
    - `cap7` caps EchoKV at stock's 7 running requests, which separates kernel speed from

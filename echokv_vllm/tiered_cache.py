@@ -230,6 +230,9 @@ class TieredKVCache:
         self._mark_h = np.zeros(n, dtype=np.int64)
         self._tok_tier = np.zeros(9, dtype=np.int64)
         self.reset_counters()
+        # Policy hook, asked before the oldest-first rule when chunks run out:
+        # (store, chunks missing, candidate blocks oldest first) -> (blocks, new tier of each).
+        self.choose_shrinks = None
 
     # -- counters ----------------------------------------------------------
 
@@ -269,7 +272,8 @@ class TieredKVCache:
         every block ``target_bits``, the least recently written full blocks
         shrink: INT8 to INT4 first, and INT4 to INT2 only as far as the new
         blocks could not even open at INT4. Never ``protect`` blocks or blocks
-        opened here. Whatever chunks are missing then come off the new blocks'
+        opened here. If ``choose_shrinks`` is set it picks first, and oldest-first
+        only covers what its choice did not free. Whatever chunks are missing then come off the new blocks'
         own tiers: all get INT4 before any gets INT8.
 
         Decides on the host and returns ``(blocks, headers)``: the new 16-byte
@@ -290,6 +294,8 @@ class TieredKVCache:
         n = blocks.size
         if NEXTRA[target_bits] * n > len(self._free):
             keep = blocks if protect is None else np.union1d(blocks, protect)
+            if self.choose_shrinks is not None:
+                self._shrink_chosen(NEXTRA[target_bits] * n - len(self._free), keep)
             self._shrink_lru(8, 4, NEXTRA[target_bits] * n - len(self._free), keep)
             self._shrink_lru(4, 2, NEXTRA[min(target_bits, 4)] * n - len(self._free), keep)
         free = len(self._free)
@@ -319,22 +325,41 @@ class TieredKVCache:
         """Apply ``open_blocks`` headers (device ``[n]`` ids, ``[n, 16]`` uint8)."""
         self.header[blocks] = headers
 
-    def shrink_blocks(self, blocks, bits: int) -> None:
-        """Queue full blocks to be requantized to ``bits`` (4 or 2), which frees their chunks.
+    def shrink_blocks(self, blocks, bits) -> None:
+        """Queue full blocks to be requantized to ``bits`` (4 or 2; one number, or one per block).
 
-        For policies that choose blocks themselves. The host side takes effect
+        That frees their chunks. For policies that choose blocks themselves. The host side takes effect
         now, the data moves with the next step's writes (or ``kernels.shrink.flush``).
         """
         if self.only_int4:
             raise ValueError("this cache is pinned to INT4 (ECHOKV_FIXED_BITS)")
-        if bits not in (2, 4):
-            raise ValueError(f"blocks shrink to 4 or 2 bits, got {bits}")
-        blocks = np.unique(np.asarray(blocks, dtype=np.int64))
-        bad = [b for b in blocks.tolist() if not 0 <= b < self.num_blocks or self._tag_h[b] <= bits]
-        bad += np.setdiff1d(blocks, self.shared.full_blocks_lru()).tolist()
-        if bad:
-            raise ValueError(f"only full blocks above INT{bits} can shrink to it, not {sorted(set(bad))}")
-        self._shrink(blocks, bits)
+        self._shrink_to(blocks, bits, self.shared.full_blocks_lru())
+
+    def _shrink_to(self, blocks, bits, allowed: np.ndarray) -> None:
+        """Check a policy's choice, all of it before any of it takes effect, and shrink."""
+        blocks = np.asarray(blocks, dtype=np.int64).reshape(-1)
+        bits = np.asarray(bits)
+        bits = np.full(blocks.size, bits) if bits.ndim == 0 else bits.reshape(-1)
+        if bits.size != blocks.size:
+            raise ValueError(f"got {bits.size} tiers for {blocks.size} blocks")
+        if not np.isin(bits, (2, 4)).all():
+            raise ValueError(f"blocks shrink to 4 or 2 bits, got {sorted(set(bits.tolist()))}")
+        if np.unique(blocks).size != blocks.size:
+            raise ValueError("a block is listed twice")
+        ok = np.isin(blocks, allowed)
+        ok[ok] = self._tag_h[blocks[ok]] > bits[ok]
+        if not ok.all():
+            raise ValueError(f"only full, unprotected blocks above their new tier can shrink, not {sorted(blocks[~ok].tolist())}")
+        for new in (4, 2):
+            if (bits == new).any():
+                self._shrink(blocks[bits == new], new)
+
+    def _shrink_chosen(self, chunks: int, keep: np.ndarray) -> None:
+        """Let the policy free ``chunks`` pool chunks from the blocks that may shrink now."""
+        lru = self.shared.full_blocks_lru()
+        cand = lru[(self._tag_h[lru] > 2) & ~np.isin(lru, keep)]
+        if cand.size:
+            self._shrink_to(*self.choose_shrinks(self, chunks, cand), cand)
 
     def _shrink_lru(self, old: int, new: int, chunks: int, keep: np.ndarray) -> None:
         """Free ``chunks`` pool chunks, or as many as there are, from the oldest full ``old``-bit blocks."""

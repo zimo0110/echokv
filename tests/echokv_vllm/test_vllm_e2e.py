@@ -111,3 +111,16 @@ def test_full_cache_shrinks_old_blocks_in_vllm(tmp_path, graphs):
     assert all(x["tiers_in_sync"] for r in (tight, roomy) for x in r["state"]["layers"])  # the shrinks really ran
     same = [len(os.path.commonprefix([a, b])) for a, b in zip(tight["texts"], roomy["texts"])]
     assert sorted(same)[1] >= 60, same
+
+
+@pytest.mark.slow
+def test_policy_picks_shrinks_in_vllm(tmp_path):
+    """A policy set before the first request decides what shrinks: at INT4's memory the default
+    would only make INT4 blocks, this one keeps INT8 blocks and pays with INT2."""
+    pytest.importorskip("vllm")
+    out = tmp_path / "layers.json"
+    subprocess.run([sys.executable, str(Path(__file__).with_name("shrink_policy_driver.py")), str(out)],
+                   check=True, cwd=tmp_path)
+    for x in json.loads(out.read_text()):
+        assert x["tiers_in_sync"] and x["demoted_blocks"] > 0, x
+        assert x["blocks_now"]["8"] > 0 and x["blocks_now"]["2"] > 0, x

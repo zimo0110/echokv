@@ -46,7 +46,10 @@ within a request weakly on RULER (rho 0.16) and not at all on GSM8K.
 damage to older context.
 
 **INT4 is already very good.** It costs about 0.005 nats here. A better rule can win back no more than
-that on this test, so finding a task that INT4 fails is as important as better math.
+that on this test, so finding a task that INT4 fails is as important as better math. None is known: INT4
+matched full precision on every task tried so far. INT2 does fail, on 8B retrieval at 32K tokens (0.13 on
+RULER, old emulation). So the clearer test may be **below** INT4's memory: can a mix at 3 to 3.5 bits keep
+the score that INT4 gets?
 
 ## Ideas worth trying
 
@@ -84,12 +87,28 @@ plain INT4. Shrinking later adds no error over writing at the lower tier directl
 data: 1.000x the squared error).
 
 By default the least recently written blocks shrink, and only when memory runs out. To choose blocks
-yourself, call this on a layer's store between steps:
+yourself when it runs out, give vLLM a policy. It is asked once per layer whenever new blocks lack memory:
+
+```python
+def policy(layer, store, chunks, candidates):   # candidates: blocks that may shrink, oldest first
+    tier_now = store._tag_h[candidates]
+    ...
+    return blocks, new_tiers                    # e.g. [12, 7, 31], [4, 2, 2]
+
+llm.apply_model(partial(control.set_shrink_policy, policy=policy))
+```
+
+`chunks` is how much is missing. INT8 to INT4 frees 2, INT4 to INT2 frees 1, INT8 to INT2 frees 3. If the
+policy frees less, the oldest blocks cover the rest, so return enough. Set `ECHOKV_INIT_BITS=8` and
+`ECHOKV_FROZEN=1` to write everything at INT8, and `ECHOKV_MEM_BITS=4` for INT4's memory. The policy
+gets block numbers of the cache; which request and position a block belongs to is not passed yet.
+
+To shrink blocks between steps instead:
 
 ```python
 store = impl.store                            # impl: from control.iter_layers(model)
 full = store.shared.full_blocks_lru()         # blocks that may shrink, oldest first
-store.shrink_blocks(full[store._tag_h[full] == 8][:16], bits=4)   # moved with the next step's writes
+store.shrink_blocks(full[store._tag_h[full] == 8][:16], bits=4)   # or one tier per block; moved with the next step
 ```
 
 Only completely filled blocks can shrink, and a block never grows back. With tensor parallelism every

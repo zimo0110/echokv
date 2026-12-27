@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from functools import partial
 
 import torch
 
@@ -106,6 +107,20 @@ def set_tier_vector(model: torch.nn.Module, bits: list[int] | int) -> int:
             raise ValueError(f"unsupported tier {b}")
         impl.controller.bits = b
     return len(layers)
+
+
+def set_shrink_policy(model: torch.nn.Module, policy) -> int:
+    """Let ``policy(layer, store, chunks, candidates) -> (blocks, new tiers)`` pick what shrinks when
+    memory runs out, in place of the oldest blocks. ``None`` restores oldest-first. Under tensor
+    parallelism it must choose the same on every rank. Works before the first request too, when
+    the stores do not exist yet."""
+    n = 0
+    for i, (_, impl) in enumerate(iter_layers(model)):
+        impl.shrink_policy = None if policy is None else partial(policy, i)
+        if impl.store is not None:
+            impl.store.choose_shrinks = impl.shrink_policy
+        n += 1
+    return n
 
 
 def set_tau0(model: torch.nn.Module, tau0: float) -> int:

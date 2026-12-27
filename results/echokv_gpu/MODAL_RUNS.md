@@ -18,7 +18,7 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261226_234034/` | 1x H100 80GB HBM3 (driver 620.70) | `fast-decode`, `echokv_lambda_h100.sh`: setup profile out1k latency quality; stock, INT4, live 6-bit | all passed; commit `5bacff1`; cost $1.83; traces in `profile_traces/` |
 | `20261227_015056/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup mixed (mixed-precision decode, shrinking) | passed; commit `dbfd203`; cost $0.16 |
 | `20261227_024030/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup check (shrink and pressure never started) | **23 unit tests failed**, 5 of 5 e2e passed: the PyTorch reference rounds scales differently on CUDA, the kernels were right; commit `d8c7cef`; cost $0.28 |
-| `20261227_025106/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup check shrink pressure (fast shrinking, new and old code) | all passed; commit `3d640d9`, old code = `829ab51`; cost $0.61 |
+| `20261227_025106/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup check shrink pressure (fast shrinking, new and old code) | all passed; commit `3d640d9`, old code = `829ab51`; cost $0.68 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

@@ -257,7 +257,7 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
 - **Metadata a graph reads must stay in `_Staging`'s persistent buffer** at fixed offsets.
 - **A block's tier is set when it opens.** Changing a layer's tier never rewrites old blocks; only
   memory pressure does (INT8 to INT4 first, INT4 to INT2 only if new blocks could not open at INT4),
-  or a policy that calls `store.shrink_blocks`.
+  or a policy (`control.set_shrink_policy`, `store.shrink_blocks`).
 - **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
   shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.
@@ -278,12 +278,12 @@ There is no local GPU. Triton has no macOS wheels, so its tests skip here.
 ```bash
 .venv/bin/python -m pytest -q tests/echokv_vllm
 ```
-About 10 s. On 2026-12-27: 99 passed, 50 skipped (Triton and CUDA only).
+About 10 s. On 2026-12-27: 103 passed, 51 skipped (Triton and CUDA only).
 
 ```bash
 TORCH_COMPILE_DISABLE=1 .venv/bin/python -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py
 ```
-Boots real vLLM on the CPU, about 2 min (2 passed, 3 CUDA-only skipped). Without
+Boots real vLLM on the CPU, about 2 min (3 passed, 3 CUDA-only skipped). Without
 `TORCH_COMPILE_DISABLE=1` it fails on this Mac with a `CppCompileError`: the installed linker can't
 read the macOS 27.2 SDK. That is a toolchain problem, not an EchoKV bug (`main` fails the same way).
 

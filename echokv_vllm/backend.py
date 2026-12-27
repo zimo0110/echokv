@@ -519,6 +519,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.kref_buf = torch.zeros(cfg.kref_window, self.num_kv_heads, head_size, dtype=torch.float32)
         self.stash = torch.zeros(cfg.canary_max_q, num_heads, head_size, dtype=_model_dtype())
         self.store: TieredKVCache | None = None
+        self.shrink_policy = None  # see control.set_shrink_policy; outlives the store, which vLLM may replace
         self.forward_calls = 0  # eager forwards; CUDA-graph replays do not enter Python
 
     def bind(self, kv_cache: torch.Tensor, shared: SharedState) -> None:
@@ -546,6 +547,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
             layout, pages, residual=self.residual, shared=shared,
             only_int4=self.cfg.controller.fixed_bits == 4 and self.cfg.mem_bits >= 4,
         )
+        self.store.choose_shrinks = self.shrink_policy
 
     # vLLM resets this attribute on every impl when it frees a KV cache (the
     # small one it profiles memory with). The store must go too: it views the

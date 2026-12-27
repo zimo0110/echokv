@@ -211,6 +211,63 @@ def test_pressure_uses_int2_only_when_int4_cannot_open(mem_bits):
     assert torch.equal(st.tag.cpu(), torch.from_numpy(st._tag_h))
 
 
+def test_shrink_takes_a_tier_per_block():
+    shape = SHAPES[0]
+    (st,), _ = layers(shape, 8, 4)
+    k, v = data(shape, 4, 7)
+    st.write(k, v, torch.arange(4 * 64, device=DEVICE), 8)
+    for blocks, bits in (([0, 1], [4]), ([0, 0], [4, 2]), ([0, 1], [4, 8]), ([0, 9], [4, 4])):
+        with pytest.raises(ValueError):
+            st.shrink_blocks(blocks, bits)
+    assert st._tag_h.tolist() == [8] * 4 and not len(st.take_shrinks())  # a bad list changes nothing
+    st.shrink_blocks([], [])
+    st.shrink_blocks([3, 0, 2], [2, 4, 2])
+    shrink.flush([st])
+    for b, tiers in enumerate(([8, 4], [8], [8, 2], [8, 2])):
+        check(st, shape, b, k[b * 64 : (b + 1) * 64], v[b * 64 : (b + 1) * 64], tiers)
+
+
+@pytest.mark.parametrize("enough", [True, False])
+def test_policy_picks_what_shrinks_when_memory_runs_out(enough):
+    """INT4's memory, INT8 writes: the policy keeps the first block at INT8 and pays with two INT2 blocks."""
+    shape, n = SHAPES[0], 6
+    (st,), _ = layers(shape, 4, n)
+    k, v = data(shape, n, 8)
+    asked = []
+
+    def policy(store, chunks, candidates):
+        asked.append((chunks, candidates.tolist()))
+        pick, freed = [], 0
+        for b in candidates[candidates != 0].tolist():  # INT8 -> INT2 frees 3 chunks, INT4 -> INT2 one
+            if freed >= chunks or not enough:
+                break
+            freed += NEXTRA[int(store._tag_h[b])]
+            pick.append(b)
+        return pick, [2] * len(pick)
+
+    st.choose_shrinks = policy
+    for b in range(n):
+        sl = slice(b * 64, (b + 1) * 64)
+        st.write(k[sl], v[sl], torch.arange(b * 64, (b + 1) * 64, device=DEVICE), 8)
+    assert asked[0] == (3, [0, 1])  # blocks 0 and 1 took all 6 chunks; block 2 is being written
+    assert st.tiers_in_sync()
+    if enough:
+        assert st._tag_h.tolist() == [8, 2, 2, 2, 2, 8]
+        for b in (0, 5):
+            check(st, shape, b, k[b * 64 : (b + 1) * 64], v[b * 64 : (b + 1) * 64], [8])
+    else:  # it freed nothing: oldest-first takes over, and nothing falls to INT2
+        assert st._tag_h[0] == 4 and st.demoted_blocks == 0
+
+
+def test_policy_cannot_shrink_a_block_being_written():
+    (st,), _ = layers(SHAPES[0], 4, 4)
+    k, v = data(SHAPES[0], 3, 9)
+    st.write(k[:128], v[:128], torch.arange(128, device=DEVICE), 8)
+    st.choose_shrinks = lambda store, chunks, candidates: ([2], [4])
+    with pytest.raises(ValueError):
+        st.write(k[128:], v[128:], torch.arange(128, 192, device=DEVICE), 8)
+
+
 @pytest.mark.parametrize("block_outer", [False, True])
 def test_backend_step_runs_the_queued_shrinks(block_outer):
     """``EchoKVMetadataBuilder._plan``, the path vLLM takes: shrinks travel with the step's

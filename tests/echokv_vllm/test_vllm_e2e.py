@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -99,14 +100,16 @@ def test_full_cache_shrinks_old_blocks_in_vllm(tmp_path, graphs):
         out = tmp_path / f"{name}.json"
         subprocess.run(
             [sys.executable, str(DRIVER), "--mem-bits", str(mem_bits), "--init-bits", "8", "--kv-cache-mib", str(mib),
-             "--max-model-len", "512", "--max-tokens", "160", "--out", str(out)]
+             "--max-model-len", "512", "--max-tokens", "280", "--out", str(out)]
             + (["--cudagraph", "--dtype", "bfloat16"] if graphs else []),
             check=True, cwd=tmp_path, env=dict(os.environ, ECHOKV_FROZEN="1", ECHOKV_CHECK_HOST_SLOTS="1"),
         )
         return json.loads(out.read_text())["echokv"]
 
-    tight, roomy = run("tight", 6, 5), run("roomy", 8, 256)
-    assert all(x["squeezed_blocks"] > 0 and x["demoted_blocks"] == 0 for x in tight["state"]["layers"])
+    with ThreadPoolExecutor(1 if graphs else 2) as pool:  # two small engines side by side
+        tight, roomy = pool.map(run, ("tight", "roomy"), (6, 8), (9, 256))
+    assert all(x["demoted_blocks"] == 0 for x in tight["state"]["layers"])
+    assert sum(x["squeezed_blocks"] for x in tight["state"]["layers"]) > 0
     assert all(x["squeezed_blocks"] == 0 for x in roomy["state"]["layers"])
     assert all(x["tiers_in_sync"] for r in (tight, roomy) for x in r["state"]["layers"])  # the shrinks really ran
     same = [len(os.path.commonprefix([a, b])) for a, b in zip(tight["texts"], roomy["texts"])]
@@ -121,6 +124,34 @@ def test_policy_picks_shrinks_in_vllm(tmp_path):
     out = tmp_path / "layers.json"
     subprocess.run([sys.executable, str(Path(__file__).with_name("shrink_policy_driver.py")), str(out)],
                    check=True, cwd=tmp_path)
-    for x in json.loads(out.read_text()):
+    st = json.loads(out.read_text())
+    for x in st["layers"]:
         assert x["tiers_in_sync"] and x["demoted_blocks"] > 0, x
-        assert x["blocks_now"]["8"] > 0 and x["blocks_now"]["2"] > 0, x
+    assert sum(x["blocks_now"]["8"] for x in st["layers"]) > 0
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("graphs", [False, True])
+def test_priced_tiers_at_a_fractional_budget_in_vllm(tmp_path, graphs):
+    """3 bits on average, chosen per block: the cache fills up, tiers mix within every layer, the
+    device follows the host, and most blocks open at the tier they keep."""
+    pytest.importorskip("vllm")
+    torch = pytest.importorskip("torch")
+    if graphs and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    out = tmp_path / "smoke.json"
+    subprocess.run(
+        [sys.executable, str(DRIVER), "--mem-bits", "3", "--kv-cache-mib", "9", "--max-model-len", "512",
+         "--max-tokens", "280", "--out", str(out)] + (["--cudagraph", "--dtype", "bfloat16"] if graphs else []),
+        check=True, cwd=tmp_path, env=dict(os.environ, ECHOKV_SCORES="generic", ECHOKV_CHECK_HOST_SLOTS="1"),
+    )
+    e = json.loads(out.read_text())["echokv"]
+    st = e["state"]
+    assert st["priced"] and st["price"] > 0 and st["avg_bits_now"] > 2.5
+    now = {b: sum(x["blocks_now"][str(b)] for x in st["layers"]) for b in (4, 8)}
+    assert now[4] + 3 * now[8] + st["pool_free"] == st["pool_size"] < 10_000  # every chunk accounted for
+    assert sum(x["demoted_blocks"] for x in st["layers"]) > 0
+    for x in st["layers"]:
+        assert x["tiers_in_sync"] and x["blocks_now"]["8"] and x["blocks_now"]["2"], x
+        assert x["fires"] == 0  # no canary
+    assert all(len(t.strip()) > 0 for t in e["texts"])

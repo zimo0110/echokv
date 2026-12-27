@@ -29,8 +29,8 @@ import torch
 
 from echokv_vllm.kernels import decode, shrink, tune
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT
-from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout
-from echokv_vllm.write_plan import SharedState
+from echokv_vllm.pool import NEXTRA
+from echokv_vllm.tiered_cache import TieredLayout, header_rows, new_stores
 
 H, HQ, D, BS = 8, 32, 128, 64
 MAX_SPLITS = 32  # backend.MAX_DECODE_SPLITS
@@ -53,8 +53,7 @@ def build(seqs: int, ctx: int, tiers: torch.Tensor, only_int4: bool, device: str
     g = torch.Generator(device=device).manual_seed(seed)
     nb = tiers.shape[1]
     layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=4)
-    pages = torch.zeros(seqs * nb, BS * TieredLayout.per_token_bytes(H, D, 4), dtype=torch.uint8, device=device)
-    store = TieredKVCache(layout, pages, residual_slots=seqs + 2, residual_dtype=dtype, only_int4=only_int4)
+    store, = new_stores(layout, seqs * nb, residual_slots=seqs + 2, residual_dtype=dtype, device=device, only_int4=only_int4)
     table = torch.randperm(seqs * nb, device=device, generator=g).view(seqs, nb)
     for bits in (2, 4, 8):
         blocks = table[(tiers == bits).to(device)]
@@ -108,17 +107,16 @@ def bench_shrink(counts=(1, 8, 64), reps: int = 8, device: str = "cuda", layers:
     """
     cuda = device == "cuda"
     layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=6)
-    row = BS * TieredLayout.per_token_bytes(H, D, 6)
     nb = 2 * sum(counts) * (reps + 1)  # INT8 blocks (first half) and INT4 blocks
-    buf = torch.zeros(layers * nb, row, dtype=torch.uint8, device=device)  # one allocation, as in vLLM
-    shared, res = SharedState(nb, BS, layout.k_group, 16, layout.k_group, device), torch.zeros(17, 32, H, D, device=device)
-    stores = [TieredKVCache(layout, buf[i * nb : (i + 1) * nb], residual=res, shared=shared) for i in range(layers)]
-    for st in stores:
-        for bits, ids in ((8, np.arange(nb // 2)), (4, np.arange(nb // 2, nb))):
-            blocks, headers = st.open_blocks(ids, bits)
-            st.write_headers(torch.from_numpy(blocks).to(device), torch.from_numpy(headers).to(device))
-        assert st.downgraded_blocks == 0
+    stores = new_stores(layout, nb, layers, residual_slots=16, device=device)
+    pool, shared = stores[0].pool, stores[0].shared
+    for bits, ids in ((8, np.arange(nb // 2)), (4, np.arange(nb // 2, nb))):
+        rows, headers = header_rows(stores, (ids, pool.open(ids, bits)))
+        stores[0].write_headers(torch.from_numpy(rows).to(device), torch.from_numpy(headers).to(device))
+    assert not pool.downgraded.any()
     shared.fill_h[:] = BS
+    pool.slack = 0
+    none = np.zeros(0, dtype=np.int64)
     if cuda:
         shrink.warm(stores[0])
     out = {}
@@ -126,26 +124,24 @@ def bench_shrink(counts=(1, 8, 64), reps: int = 8, device: str = "cuda", layers:
         for n in counts:
             host, gpu = [], []
             for _ in range(reps + 1):
-                shared.planner.step += 1  # a new step: the LRU order is computed again
                 if cuda:
                     torch.cuda.synchronize()
                     start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
                     start.record()
                 t = time.perf_counter()
-                for st in stores:
-                    st._shrink_lru(old, new, n * (NEXTRA[old] - NEXTRA[new]), np.zeros(0, dtype=np.int64))
-                batches = shrink.collect(stores)
-                for batch in batches:
-                    shrink.apply(batch)
+                # What opening blocks costs when the pool is empty: the pool picks n blocks per layer.
+                pool._sell(n * layers * int(NEXTRA[old] - NEXTRA[new]), none, none, none, np.zeros((layers, 0), np.uint8))
+                batch = shrink.collect(stores)
+                shrink.apply(batch)
                 host.append((time.perf_counter() - t) * 1e3)
-                assert sum(len(b.rows) for b in batches) == n * layers and len(batches) == 1
+                assert len(batch.rows) == n * layers and (batch.rows[:, 2:] == (old, new)).all()
                 if cuda:
                     end.record()
                     torch.cuda.synchronize()
                     gpu.append(start.elapsed_time(end))
             mid = lambda x: sorted(x[1:])[reps // 2] if x else None  # noqa: E731
             out[f"int{old}->int{new} x{n}"] = {"host_ms": mid(host), "gpu_ms": mid(gpu)}
-        shared.last_h[: nb // 2] = 1  # the blocks just made INT4 are not the oldest ones
+        pool.dist[nb // 2 :] = 1 << 20  # INT4 blocks: far from the end, so they go next
     return out
 
 

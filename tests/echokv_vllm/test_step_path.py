@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from echokv_vllm.canary import KRefRing, canary_kl, ring_view
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm.tiered_cache import TieredLayout, header_rows, new_stores, prepare
 from echokv_vllm.write_plan import stage_plan
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -18,9 +18,9 @@ H, D, BS, KG, VG = 2, 64, 64, 32, 32
 
 def make_cache(num_blocks=8, mem_bits=8, residual_slots=8):
     layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=mem_bits, k_group=KG, v_group=VG)
-    page = BS * TieredLayout.per_token_bytes(H, D, mem_bits, KG, VG)
-    pages = torch.zeros(num_blocks, page, dtype=torch.uint8, device=DEVICE)
-    return TieredKVCache(layout, pages, residual_slots=residual_slots)
+    store, = new_stores(layout, num_blocks, residual_slots=residual_slots, device=DEVICE)
+    store._bytes.zero_()  # so that caches can be compared byte by byte
+    return store
 
 
 def steps():
@@ -54,15 +54,15 @@ def test_padded_full_grid_step_matches_plain_write():
 
         padded = torch.cat([slots, torch.full((3,), -1, device=DEVICE)])
         plan = graph.planner.plan(padded.cpu())
-        opened = graph.prepare(plan, bits)
+        opened = prepare([graph], plan, bits)
         graph.shared.commit(plan)
-        meta, extra = stage_plan(plan, DEVICE, opened)
+        meta, extra = stage_plan(plan, DEVICE, None if opened is None else header_rows([graph], opened))
         graph.shared.apply_res_map(*extra[:4])
         if opened is not None:
             graph.write_headers(extra[4], extra[5])
         graph.apply(meta, k, v, kref=kr_graph, capturing=True)
 
-    assert torch.equal(plain.pages, graph.pages)
+    assert torch.equal(plain._bytes, graph._bytes)
     assert torch.equal(plain.block_res, graph.block_res)
     live = plain.block_res[plain.block_res >= 0]
     assert live.numel() and torch.equal(plain.res_k[live], graph.res_k[live])
@@ -80,7 +80,7 @@ def test_tokens_written_counts_each_tier():
         total += sl.size
     tw = cache.tokens_written
     assert sum(tw.values()) == total and tw[8] > 0 and tw[4] > 0
-    cache.reset_counters()
+    cache.pool.reset_counters()
     assert sum(cache.tokens_written.values()) == 0
 
 

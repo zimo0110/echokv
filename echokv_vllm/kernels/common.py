@@ -29,9 +29,14 @@ if HAS_TRITON:
         return bits, tl.load(hdr + 1), tl.load(hdr + 2), tl.load(hdr + 3)
 
     @triton.jit
-    def _chunk_base(PS, blk, id0, id1, id2, J: tl.constexpr, KC: tl.constexpr,
-                    O_DATA: tl.constexpr, CB: tl.constexpr):
-        """Byte offset (from the pages pointer) of chunk ``J`` of a block."""
+    def pool_base(PO, chunk, CB: tl.constexpr):
+        """Byte offset (from the pages pointer) of a pool chunk. ``PO`` counts units of tiered_cache.ALIGN = 64 bytes
+        to fit 32 bits, so every layer runs the same compiled kernel; launches must not specialize on it."""
+        return PO.to(tl.int64) * 64 + chunk.to(tl.int64) * CB
+
+    @triton.jit
+    def _chunk_base(PS, PO, blk, id0, id1, id2, J: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr):
+        """Byte offset (from the pages pointer) of chunk ``J`` of a block. ``PO``: where the pool starts."""
         if J == 0:
             base = blk * PS + O_DATA
         else:
@@ -40,19 +45,19 @@ if HAS_TRITON:
                 cid = id1
             if J == 3:
                 cid = id2
-            base = (cid // KC).to(tl.int64) * PS + O_DATA + (cid % KC) * CB
+            base = pool_base(PO, cid, CB)
         return base
 
     @triton.jit
-    def tile_rows(PS, blk, id0, id1, id2, h, T0: tl.constexpr, TILE: tl.constexpr, BITS: tl.constexpr,
-                  D: tl.constexpr, BS: tl.constexpr, KC: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr):
+    def tile_rows(PS, PO, blk, id0, id1, id2, h, T0: tl.constexpr, TILE: tl.constexpr, BITS: tl.constexpr,
+                  D: tl.constexpr, BS: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr):
         """Byte offset ``[TILE]`` of each token's K codes for head ``h``; V codes are ``CB / 2`` later."""
         TPC: tl.constexpr = (2 * BS) // BITS
         t = T0 + tl.arange(0, TILE)
-        base = _chunk_base(PS, blk, id0, id1, id2, T0 // TPC, KC, O_DATA, CB)
+        base = _chunk_base(PS, PO, blk, id0, id1, id2, T0 // TPC, O_DATA, CB)
         rows = base + h * ((BS * D) // 4) + (t % TPC) * ((D * BITS) // 8)
         for i in tl.static_range(1, (TILE + TPC - 1) // TPC):  # tiles longer than a chunk (INT8)
-            b_i = _chunk_base(PS, blk, id0, id1, id2, T0 // TPC + i, KC, O_DATA, CB)
+            b_i = _chunk_base(PS, PO, blk, id0, id1, id2, T0 // TPC + i, O_DATA, CB)
             r_i = b_i + h * ((BS * D) // 4) + (t % TPC) * ((D * BITS) // 8)
             rows = tl.where(t >= T0 + i * TPC, r_i, rows)
         return rows
@@ -128,6 +133,6 @@ def layout_consts(store) -> dict:
     L = store.layout
     o = L.offsets
     return dict(
-        H=L.num_kv_heads, D=L.head_size, BS=L.block_size, KG=L.k_group, VG=L.v_group, KC=L.chunks_per_page,
+        H=L.num_kv_heads, D=L.head_size, BS=L.block_size, KG=L.k_group, VG=L.v_group,
         O_V=o["v_stats"], O_KS=o["k_scale"], O_KM=o["k_min"], O_DATA=o["data"], CB=L.chunk_bytes,
     )

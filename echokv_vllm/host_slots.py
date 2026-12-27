@@ -195,6 +195,30 @@ def host_lens_and_slots(cm, block_size: int) -> tuple[torch.Tensor, torch.Tensor
     return torch.from_numpy(seq_np), torch.from_numpy(slots)
 
 
+def live_blocks(cm, block_size: int, lens: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Every block the batch's requests hold: its id, its number within the request and the request's
+    block count. A block that requests share appears once for each. None without a host block table."""
+    found = _find_rows(cm, block_size)
+    if found is None:
+        return None
+    table, row_map = found
+    n = lens.size if row_map is None else min(lens.size, row_map.size)  # the rest is graph padding
+    count = np.minimum(-(-lens[:n] // block_size), table.shape[1])
+    width = int(count.max(initial=0))
+    rows = table[:n, :width] if row_map is None else table[row_map[:n], :width]
+    index = np.broadcast_to(np.arange(width), rows.shape)
+    held = index < count[:, None]
+    return rows[held].astype(np.int64), index[held], np.broadcast_to(count[:, None], rows.shape)[held]
+
+
+def opened_blocks(slots: np.ndarray, qsl: np.ndarray, lens: np.ndarray, block_size: int):
+    """The blocks a step starts to write, in the form of ``live_blocks``."""
+    rows = np.flatnonzero((slots >= 0) & (slots % block_size == 0))
+    req = np.searchsorted(qsl, rows, side="right") - 1
+    pos = lens[req] - (qsl[req + 1] - rows)
+    return slots[rows] // block_size, pos // block_size, -(-lens[req] // block_size)
+
+
 # Prompt chunks up to this long go through the decode kernel, one entry per
 # token. The prefill path would first dequantize the whole context for them.
 TAIL_CHUNK = 16

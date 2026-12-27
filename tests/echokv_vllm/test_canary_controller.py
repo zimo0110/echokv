@@ -122,6 +122,30 @@ def test_controller_stays_within_the_budgets_tier(monkeypatch):
         assert load_config().controller.max_bits == top
 
 
+def test_budget_may_be_a_fraction_and_scores_turn_pricing_on(monkeypatch):
+    import pytest
+
+    from echokv_vllm.config import load_config
+
+    for var in ("ECHOKV_INIT_BITS", "ECHOKV_FIXED_BITS", "ECHOKV_MAX_BITS", "ECHOKV_SCORES"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ECHOKV_MEM_BITS", "3.5")  # no single tier fits it: per block
+    cfg = load_config()
+    assert (cfg.mem_bits, cfg.priced, cfg.scores) == (3.5, True, "generic")
+    monkeypatch.setenv("ECHOKV_MEM_BITS", "4")
+    assert not load_config().priced
+    monkeypatch.setenv("ECHOKV_SCORES", "llama-3.1-8b-instruct")
+    assert load_config().priced and load_config().scores == "llama-3.1-8b-instruct"
+    monkeypatch.setenv("ECHOKV_FIXED_BITS", "4")
+    with pytest.raises(ValueError, match="set one"):
+        load_config()
+    monkeypatch.delenv("ECHOKV_SCORES")
+    for bad in ("1", "9"):
+        monkeypatch.setenv("ECHOKV_MEM_BITS", bad)
+        with pytest.raises(ValueError, match="from 2 to 8"):
+            load_config()
+
+
 def test_unsupported_vllm_features_are_refused():
     from types import SimpleNamespace
 

@@ -22,16 +22,15 @@ import torch  # noqa: E402
 
 from echokv_offline_gpu import analyze, offline  # noqa: E402
 from echokv_vllm.kernels import decode, prefill, shrink, tune, write  # noqa: E402
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout  # noqa: E402
+from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout, new_stores  # noqa: E402
 
 H, HQ, D, BS = 8, 32, 128, 64
 DT = torch.bfloat16
 
 
-def make_store(mem_bits: int, only_int4: bool) -> TieredKVCache:
+def make_store(mem_bits: float, only_int4: bool) -> TieredKVCache:
     layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=mem_bits)
-    pages = torch.zeros(8, BS * TieredLayout.per_token_bytes(H, D, mem_bits), dtype=torch.uint8)
-    return TieredKVCache(layout, pages, residual_slots=8, residual_dtype=DT, only_int4=only_int4)
+    return new_stores(layout, 8, residual_slots=8, residual_dtype=DT, only_int4=only_int4)[0]
 
 
 def launch_decode(store):

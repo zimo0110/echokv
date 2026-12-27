@@ -23,6 +23,8 @@ if HAS_TRITON:
     import triton
     import triton.language as tl
 
+    from echokv_vllm.kernels.common import pool_base
+
 _FP16_TINY = float(torch.finfo(torch.float16).tiny)
 
 
@@ -139,18 +141,17 @@ if HAS_TRITON:
         return tl.where((t == r) & odd, r - 1.0, r)
 
     @triton.jit
-    def _row_base(pages_ptr, PS, blk, off, bits, h,
-                  D: tl.constexpr, BS: tl.constexpr, KC: tl.constexpr,
+    def _row_base(pages_ptr, PS, PO, blk, off, bits, h,
+                  D: tl.constexpr, BS: tl.constexpr,
                   O_DATA: tl.constexpr, CB: tl.constexpr):
         """Byte offset (from ``pages_ptr``) of token ``off``'s K codes for head ``h``; V is CB / 2 later."""
         tpc = (2 * BS) // bits
         j = off // tpc
         ext = j > 0
         table = (pages_ptr + blk * PS + 4).to(tl.pointer_type(tl.int32))
-        ids = tl.load(table + (j - 1), mask=ext, other=0).to(tl.int64)
-        page = tl.where(ext, ids // KC, blk)
-        slot = tl.where(ext, ids % KC, 0)
-        return page * PS + O_DATA + slot * CB + h * ((BS * D) // 4) + ((off % tpc) * ((D * bits) // 8)).to(tl.int64)
+        ids = tl.load(table + (j - 1), mask=ext, other=0)
+        base = tl.where(ext, pool_base(PO, ids, CB), blk * PS + O_DATA)
+        return base + h * ((BS * D) // 4) + ((off % tpc) * ((D * bits) // 8)).to(tl.int64)
 
     @triton.jit
     def _pack_words(q, T: tl.constexpr, D: tl.constexpr, BITS: tl.constexpr):
@@ -172,17 +173,17 @@ if HAS_TRITON:
             tl.store(ptr[:, None] + tl.arange(0, D // 16)[None, :], _pack_words(q, T, D, 2))
 
     # tok_s0 follows the step's size: specializing on it would compile again while serving.
-    @triton.jit(do_not_specialize=["tok_s0"])
+    @triton.jit(do_not_specialize=["tok_s0", "PO"])
     def _write_tokens_kernel(
         k_ptr, k_s0, k_s1,
         v_ptr, v_s0, v_s1,
         tok_ptr, tok_s0,
         res_ptr, res_s0, res_s1, res_s2,
         kref_ptr, kref_s0, kref_s1,
-        pages_ptr, PS,
+        pages_ptr, PS, PO,
         tiny,
         H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, VG: tl.constexpr, KG: tl.constexpr,
-        KC: tl.constexpr, O_V: tl.constexpr, O_KS: tl.constexpr,
+        O_V: tl.constexpr, O_KS: tl.constexpr,
         O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr, HAS_KREF: tl.constexpr,
     ):
         t = tl.program_id(0)
@@ -196,7 +197,7 @@ if HAS_TRITON:
         bits = tl.where(bits == 0, 2, bits)  # never-opened block: stay in bounds
         levels = ((1 << bits) - 1).to(tl.float32)
         offs_d = tl.arange(0, D)
-        row_base = _row_base(pages_ptr, PS, blk, off, bits, h, D, BS, KC, O_DATA, CB)
+        row_base = _row_base(pages_ptr, PS, PO, blk, off, bits, h, D, BS, O_DATA, CB)
 
         # V: per token, groups of VG along head_dim.
         x = tl.load(v_ptr + t * v_s0 + h * v_s1 + offs_d).to(tl.float32)
@@ -231,14 +232,14 @@ if HAS_TRITON:
             if kidx >= 0:
                 tl.store(kref_ptr + kidx * kref_s0 + h * kref_s1 + offs_d, kx.to(kref_ptr.dtype.element_ty))
 
-    @triton.jit
+    @triton.jit(do_not_specialize=["PO"])
     def _finalize_k_kernel(
         k_ptr, k_s0, k_s1,
         fin_ptr, count_ptr,
         res_ptr, res_s0, res_s1, res_s2,
-        pages_ptr, PS,
+        pages_ptr, PS, PO,
         tiny,
-        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, KC: tl.constexpr,
+        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
         O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
         f = tl.program_id(0)
@@ -274,7 +275,7 @@ if HAS_TRITON:
         tl.store((pages_ptr + blk * PS + O_KS).to(tl.pointer_type(tl.float16)) + elem, scale16)
         tl.store((pages_ptr + blk * PS + O_KM).to(tl.pointer_type(tl.float16)) + elem, mn16)
         off = grp * KG + offs_p
-        base = _row_base(pages_ptr, PS, blk, off, bits, h, D, BS, KC, O_DATA, CB)
+        base = _row_base(pages_ptr, PS, PO, blk, off, bits, h, D, BS, O_DATA, CB)
         _store_codes(pages_ptr, base, q, bits, KG, D)
 
 
@@ -285,7 +286,7 @@ def _consts(store) -> dict:
         L = store.layout
         o = L.offsets
         c = store._kernel_consts = dict(
-            H=L.num_kv_heads, D=L.head_size, BS=L.block_size, KG=L.k_group, KC=L.chunks_per_page,
+            H=L.num_kv_heads, D=L.head_size, BS=L.block_size, KG=L.k_group,
             O_KS=o["k_scale"], O_KM=o["k_min"], O_DATA=o["data"], CB=L.chunk_bytes,
         )
     return c
@@ -304,7 +305,7 @@ def _write_tokens_triton(store, key, value, meta, kref):
         tok, tok.stride(0),
         res, res.stride(0), res.stride(1), res.stride(2),
         kr, kr.stride(0), kr.stride(1),
-        store.pages, store.pages.stride(0),
+        store.pages, store.pages.stride(0), store.pool_off,
         _FP16_TINY,
         VG=L.v_group, O_V=o["v_stats"], HAS_KREF=has_kref,
         **_consts(store),
@@ -317,7 +318,7 @@ def _finalize_k_triton(store, key, meta, n):
         key, key.stride(0), key.stride(1),
         meta.fin, meta.fin_count,
         res, res.stride(0), res.stride(1), res.stride(2),
-        store.pages, store.pages.stride(0),
+        store.pages, store.pages.stride(0), store.pool_off,
         _FP16_TINY,
         **_consts(store),
     )

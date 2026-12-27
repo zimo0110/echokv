@@ -53,12 +53,13 @@ def oldest_first(tiers, keep_first):
 
 
 def policies(scores, budgets, L, B, rng):
-    out = {"INT8": np.full((L, B), 8), "INT4": np.full((L, B), 4)}
+    out = {f"INT{b}": np.full((L, B), b) for b in (8, 4, 2)}
     for b in budgets:
         for name, s in scores.items():
             out[f"{name} @{b:g}"] = fit_budget(s, b)
         ours = out[f"shared @{b:g}"]
         out[f"per layer @{b:g}"] = np.stack([fit_budget(row, b) for row in scores["shared"]])
+        out[f"static only, per layer @{b:g}"] = np.stack([fit_budget(row, b) for row in scores["static only"]])
         out[f"oldest first @{b:g}"] = oldest_first(ours, False)
         out[f"oldest first, first block kept @{b:g}"] = oldest_first(ours, True)
         out[f"random @{b:g}"] = rng.permutation(ours.ravel()).reshape(L, B)

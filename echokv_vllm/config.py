@@ -4,8 +4,12 @@ Environment variables reach every vLLM worker process, including the
 spawned ones, so the backend can read them wherever vLLM constructs it.
 
     ECHOKV_ENABLE           1 to install the backend (see plugin.py)
-    ECHOKV_MEM_BITS         memory budget, bits/element: 2, 4, 6 or 8 (default 4,
-                            or ECHOKV_FIXED_BITS when that is set)
+    ECHOKV_MEM_BITS         memory budget, average bits/element over all layers: anything from
+                            2 to 8, e.g. 3.5 (default 4, or ECHOKV_FIXED_BITS when that is set)
+    ECHOKV_SCORES           choose tiers per block, by price (pool.py), from this table of how much
+                            blocks matter: a name from score_tables/, a file, or "generic". The
+                            canary and controller are then off. Default: unset for budgets 2, 4, 6
+                            and 8 (the controller picks a tier per layer), "generic" for others
     ECHOKV_INIT_BITS        starting tier for every layer (default: highest tier
                             the budget gives every block, i.e. 8, 4, 4, 2 for
                             budgets 8, 6, 4, 2)
@@ -42,7 +46,7 @@ from echokv_vllm.quant import SUPPORTED_BITS
 
 @dataclass(frozen=True)
 class EchoKVConfig:
-    mem_bits: int = 4
+    mem_bits: float = 4
     k_group: int = 32
     v_group: int = 32
     residual_slots: int | None = None
@@ -50,6 +54,8 @@ class EchoKVConfig:
     kref_window: int = 64
     canary_max_q: int = 8
     controller: ControllerParams = field(default_factory=ControllerParams)
+    scores: str = "generic"  # what blocks are worth when memory runs out
+    priced: bool = False  # ... and also when they open, instead of the controller's tier
 
 
 def _get(name: str, default, cast):
@@ -57,7 +63,7 @@ def _get(name: str, default, cast):
     return default if raw is None or raw == "" else cast(raw)
 
 
-def default_init_bits(mem_bits: int) -> int:
+def default_init_bits(mem_bits: float) -> int:
     """Highest tier every block can hold under the budget (INT4 is +0.7% perplexity at 8B)."""
     return max((b for b in SUPPORTED_BITS if b <= mem_bits), default=2)
 
@@ -65,7 +71,10 @@ def default_init_bits(mem_bits: int) -> int:
 def load_config() -> EchoKVConfig:
     fixed = _get("ECHOKV_FIXED_BITS", None, int)
     # A pinned tier with no explicit budget gets a budget that holds it.
-    mem_bits = _get("ECHOKV_MEM_BITS", 4 if fixed is None else max(fixed, 2), int)
+    mem_bits = _get("ECHOKV_MEM_BITS", 4 if fixed is None else max(fixed, 2), float)
+    scores = _get("ECHOKV_SCORES", None if mem_bits in (2, 4, 6, 8) or fixed is not None else "generic", str)
+    if scores is not None and fixed is not None:
+        raise ValueError("ECHOKV_SCORES chooses tiers and ECHOKV_FIXED_BITS pins them: set one")
     params = ControllerParams(
         tau0=_get("ECHOKV_TAU0", 0.01, float),
         l0=_get("ECHOKV_L0", 4096, int),
@@ -74,7 +83,7 @@ def load_config() -> EchoKVConfig:
         init_bits=_get("ECHOKV_INIT_BITS", default_init_bits(mem_bits), int),
         fixed_bits=fixed,
         frozen=_get("ECHOKV_FROZEN", "0", str) == "1",
-        max_bits=_get("ECHOKV_MAX_BITS", 8 if mem_bits >= 6 else mem_bits, int),
+        max_bits=_get("ECHOKV_MAX_BITS", 8 if mem_bits >= 6 else default_init_bits(mem_bits), int),
     )
     for name, b in (("ECHOKV_INIT_BITS", params.init_bits), ("ECHOKV_FIXED_BITS", fixed), ("ECHOKV_MAX_BITS", params.max_bits)):
         if b is not None and b not in SUPPORTED_BITS:
@@ -88,11 +97,13 @@ def load_config() -> EchoKVConfig:
         kref_window=_get("ECHOKV_KREF_WINDOW", 64, int),
         canary_max_q=_get("ECHOKV_CANARY_MAX_Q", 8, int),
         controller=params,
+        scores=scores or "generic",
+        priced=scores is not None,
     )
     if params.tau_scaling not in ("none", "sqrt"):
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
-    if cfg.mem_bits not in (2, 4, 6, 8):
-        raise ValueError(f"ECHOKV_MEM_BITS must be 2, 4, 6 or 8, got {cfg.mem_bits}")
+    if not 2 <= cfg.mem_bits <= 8:
+        raise ValueError(f"ECHOKV_MEM_BITS must be from 2 to 8, got {cfg.mem_bits}")
     if cfg.canary_interval < 1:
         raise ValueError("ECHOKV_CANARY_INTERVAL must be >= 1")
     if cfg.k_group < 16 or cfg.k_group & (cfg.k_group - 1):

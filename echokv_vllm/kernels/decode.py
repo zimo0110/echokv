@@ -146,9 +146,9 @@ if HAS_TRITON:
     @triton.jit
     def _scan_block(
         q, s_res, in_res, valid, m_i, l_i, acc, off_v,
-        pages_ptr, PS, blk, id0, id1, id2, h, ones,
+        pages_ptr, PS, PO, blk, id0, id1, id2, h, ones,
         BITS: tl.constexpr, H: tl.constexpr, GP: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
-        VG: tl.constexpr, KC: tl.constexpr, O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr,
+        VG: tl.constexpr, O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr,
         O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
         """One block, stored at ``BITS``, folded into the running softmax ``(m_i, l_i, acc, off_v)``."""
@@ -178,7 +178,7 @@ if HAS_TRITON:
         off_k = tl.sum(q[:, None, :] * k_min[None, :, :] - qs.to(tl.float32), axis=2)  # [GP, NG]
         qs = tl.where((tl.arange(0, KP) == 0)[:, None, None, None], qs[None, :, :, :], 0.0).to(tl.float16)
         qs = tl.reshape(qs, [KM, D])
-        rows = tile_rows(PS, blk, id0, id1, id2, h, 0, BS, BITS, D, BS, KC, O_DATA, CB)
+        rows = tile_rows(PS, PO, blk, id0, id1, id2, h, 0, BS, BITS, D, BS, O_DATA, CB)
         s_pad = tl.dot(qs, tl.trans(load_ones(pages_ptr, rows, ones, D, BITS)))
         s = tl.sum(tl.reshape(s_pad, [KP, GP, NG, BS]), axis=0) + off_k[:, :, None]
         s = tl.sum(tl.where((offs_t[None, :] // KG == offs_n[:, None])[None, :, :], s, 0.0), axis=1)
@@ -213,12 +213,12 @@ if HAS_TRITON:
         acc = tl.dot(w_pad, load_ones(pages_ptr, rows + CB // 2, ones, D, BITS), acc)
         return m_i, l_i, acc, off_v
 
-    @triton.jit
+    @triton.jit(do_not_specialize=["PO"])
     def _decode_kernel(
         q_ptr, q_s0, q_s1, q_rows_ptr,
         bt_ptr, bt_s0, bt_rows_ptr,
         lens_ptr,
-        pages_ptr, PS,
+        pages_ptr, PS, PO,
         res_ptr, res_s0, res_s1, res_s2,
         block_res_ptr, res_group_ptr,
         acc_ptr, ml_ptr,
@@ -227,7 +227,7 @@ if HAS_TRITON:
         num_splits,
         blocks_per_split,
         H: tl.constexpr, GQA: tl.constexpr, GP: tl.constexpr, D: tl.constexpr,
-        BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr,
+        BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr,
         O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
         TIERS: tl.constexpr,
     ):
@@ -299,18 +299,18 @@ if HAS_TRITON:
             in_res = (bi == n_blocks - 1) & (offs_t // KG == rgrp)
             if TIERS == 4 or bits == 4:
                 m_i, l_i, acc, off_v = _scan_block(
-                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
-                    4, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, PO, blk, id0, id1, id2, h, ones,
+                    4, H, GP, D, BS, KG, VG, O_V, O_KS, O_KM, O_DATA, CB,
                 )
             elif bits == 8:
                 m_i, l_i, acc, off_v = _scan_block(
-                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
-                    8, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, PO, blk, id0, id1, id2, h, ones,
+                    8, H, GP, D, BS, KG, VG, O_V, O_KS, O_KM, O_DATA, CB,
                 )
             else:
                 m_i, l_i, acc, off_v = _scan_block(
-                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
-                    2, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, PO, blk, id0, id1, id2, h, ones,
+                    2, H, GP, D, BS, KG, VG, O_V, O_KS, O_KM, O_DATA, CB,
                 )
             blk, bits, id0, id1, id2 = blk_n, bits_n, id0_n, id1_n, id2_n
 
@@ -395,7 +395,7 @@ def _decode_triton(store, query, block_table, seq_lens, softmax_scale, blocks_pe
         query, query.stride(0), query.stride(1), q_rows,
         block_table, block_table.stride(0), bt_rows,
         lens,
-        store.pages, store.pages.stride(0),
+        store.pages, store.pages.stride(0), store.pool_off,
         res, res.stride(0), res.stride(1), res.stride(2),
         store.block_res, store.res_group,
         acc, ml,

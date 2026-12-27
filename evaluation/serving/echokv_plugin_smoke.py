@@ -116,7 +116,7 @@ def main() -> None:
     p.add_argument("--kv-cache-mib", type=int, default=256)
     p.add_argument("--tau0", type=float)
     p.add_argument("--interval", type=int)
-    p.add_argument("--mem-bits", type=int)
+    p.add_argument("--mem-bits", type=float)
     p.add_argument("--init-bits", type=int)
     p.add_argument("--fixed-bits", type=int)
     p.add_argument("--fp-baseline", action="store_true")

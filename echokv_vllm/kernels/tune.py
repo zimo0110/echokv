@@ -15,7 +15,7 @@ import torch
 
 from echokv_vllm._util import to_device
 from echokv_vllm.kernels import decode
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout, new_stores
 
 logger = logging.getLogger("vllm.echokv")
 
@@ -33,9 +33,7 @@ def synthetic_cache(layout: TieredLayout, seqs: int, ctx: int, bits: int, dtype,
     bs, h, d = layout.block_size, layout.num_kv_heads, layout.head_size
     nb = -(-ctx // bs)
     g = torch.Generator(device=device).manual_seed(seed)
-    per_token = TieredLayout.per_token_bytes(h, d, layout.mem_bits, layout.k_group, layout.v_group)
-    pages = torch.empty(seqs * nb, bs * per_token, dtype=torch.uint8, device=device)
-    store = TieredKVCache(layout, pages, residual_slots=seqs + 2, residual_dtype=dtype, only_int4=only_int4)
+    store, = new_stores(layout, seqs * nb, residual_slots=seqs + 2, residual_dtype=dtype, device=device, only_int4=only_int4)
     table = torch.randperm(seqs * nb, device=device, generator=g).view(seqs, nb)
     pos = torch.arange(ctx, device=device)
     step = max(1, 8192 // ctx)

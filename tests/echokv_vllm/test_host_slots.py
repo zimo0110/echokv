@@ -78,6 +78,15 @@ def test_v2_mirror_tracks_appends_and_slot_reuse():
     assert lens.tolist() == seq
     rows = [[7, 3, 11], [9, 1], []]
     assert torch.equal(slots, reference_slots(rows, qsl, seq, num_tokens))
+    # Where the blocks sit: (id, number in its request, blocks of the request).
+    held = host_slots.live_blocks(cm, BS, np.array(seq))
+    assert list(zip(*(x.tolist() for x in held))) == [(7, 0, 3), (3, 1, 3), (11, 2, 3), (9, 0, 2), (1, 1, 2)]
+    opened = host_slots.opened_blocks(slots.numpy(), np.array(qsl), np.array(seq), BS)
+    assert list(zip(*(x.tolist() for x in opened))) == [(9, 0, 2), (1, 1, 2)]
+    qsl[1:], seq[0] = [9, 29, 29], 41  # slot 2 now writes positions 32..40: block 11 opens too
+    _, slots = host_lens_and_slots(make_cm(table, qsl, seq, 32, req_idx), BS)
+    opened = host_slots.opened_blocks(slots.numpy(), np.array(qsl), np.array(seq), BS)
+    assert list(zip(*(x.tolist() for x in opened))) == [(11, 2, 3), (9, 0, 2), (1, 1, 2)]
 
 
 def test_unknown_table_or_block_size_falls_back():
@@ -87,6 +96,7 @@ def test_unknown_table_or_block_size_falls_back():
     table = bt.gather(torch.tensor([0]))
     cm = make_cm(table, [0, 1], [3], 1, np.array([0]))
     assert host_lens_and_slots(cm, BS * 2) is None  # block size mismatch
+    assert host_slots.live_blocks(cm, BS * 2, np.array([3])) is None
     assert host_lens_and_slots(make_cm(torch.zeros(1, 4), [0, 1], [3], 1), BS) is None  # not a known table
     cm.seq_lens_cpu_upper_bound = None
     assert host_lens_and_slots(cm, BS) is None

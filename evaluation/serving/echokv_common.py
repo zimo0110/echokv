@@ -14,6 +14,10 @@ CONFIGS = {
     "echokv-shrink-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6", "ECHOKV_INIT_BITS": "8", "ECHOKV_FROZEN": "1"},
     "echokv-live-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6"},
     "echokv-live-mem4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4"},
+    # Tiers per block, chosen by price from the Llama-3.1-8B score table, memory shared by all layers.
+    **{f"echokv-{b}bit": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct"}
+       for b in ("2.5", "3", "3.5", "4")},
+    **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 
 

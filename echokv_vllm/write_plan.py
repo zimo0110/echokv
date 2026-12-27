@@ -249,8 +249,6 @@ class SharedState:
     ) -> None:
         self.num_blocks = num_blocks
         self.block_size = block_size
-        self._commits = 0
-        self._lru: tuple = (None, _empty())
         self.shrink_scratch: torch.Tensor | None = None  # kernels/shrink.py
         self.planner = WritePlanner(block_size, k_group, residual_slots, kref_window)
         self.fill_h = np.zeros(num_blocks, dtype=np.int64)  # highest offset written + 1
@@ -259,19 +257,14 @@ class SharedState:
         self.block_res = torch.full((num_blocks,), -1, dtype=torch.long, device=device)
         self.res_group = torch.zeros(residual_slots + 1, dtype=torch.long, device=device)
 
-    def full_blocks_lru(self) -> np.ndarray:
-        """Completely written blocks, least recently written first; sorted once per step for all layers."""
-        now = (self._commits, self.planner.step)
-        if self._lru[0] != now:
-            full = self.fill_h == self.block_size
-            full[list(self.planner.block_slot)] = False  # keys still in the residual: not all stored
-            ids = np.flatnonzero(full)
-            self._lru = (now, ids[np.argsort(self.last_h[ids], kind="stable")])
-        return self._lru[1]
+    def full_blocks(self) -> np.ndarray:
+        """Mask of the completely written blocks."""
+        full = self.fill_h == self.block_size
+        full[list(self.planner.block_slot)] = False  # keys still in the residual: not all stored
+        return full
 
     def commit(self, plan: WritePlan) -> None:
         """Record the step's writes in the host bookkeeping (after every layer prepared)."""
-        self._commits += 1
         t = plan.touched_np
         self.fill_h[plan.open_np] = 0  # reused blocks start over
         if t.size:
@@ -303,7 +296,7 @@ def stage_plan(plan: WritePlan, device, opened=None) -> tuple[WriteMeta, tuple]:
 
     Returns the ``WriteMeta`` and the device tensors for the residual map
     (``SharedState.apply_res_map``) and the headers (``write_headers``; None
-    without ``opened``).
+    without ``opened``, which is tiered_cache.header_rows's result).
     """
     t, f, w = plan.n_rows, plan.n_fin, 3 + plan.k_group
     parts = [
@@ -311,7 +304,7 @@ def stage_plan(plan: WritePlan, device, opened=None) -> tuple[WriteMeta, tuple]:
         plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value,
     ]
     if opened is not None:
-        parts += [opened[0], opened[1].view(np.int64)]
+        parts += [opened[0], opened[1]]
     flat = [np.asarray(p, dtype=np.int64).reshape(-1) for p in parts]
     dev = to_device(torch.from_numpy(np.concatenate(flat)), device)
     views, o = [], 0
@@ -327,5 +320,5 @@ def stage_plan(plan: WritePlan, device, opened=None) -> tuple[WriteMeta, tuple]:
     )
     headers = (None, None)
     if opened is not None:
-        headers = (views[10], views[11].view(-1, 2).view(torch.uint8))
+        headers = (views[10], views[11].view(-1, 2))
     return meta, (*views[6:10], *headers)

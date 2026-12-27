@@ -20,7 +20,8 @@ import torch
 
 from echokv_vllm.kernels import decode
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, decode_attention
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm import tiered_cache
+from echokv_vllm.tiered_cache import TieredLayout
 
 H, HQ, D, BS = 8, 32, 128, 64
 MAX_SPLITS = 32  # backend.MAX_DECODE_SPLITS
@@ -30,8 +31,12 @@ def build_store(seqs: int, ctx: int, bits: int, seed: int = 0):
     g = torch.Generator(device="cuda").manual_seed(seed)
     nb = -(-ctx // BS)
     layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=bits)
-    pages = torch.zeros(seqs * nb + 2, BS * TieredLayout.per_token_bytes(H, D, bits), dtype=torch.uint8, device="cuda")
-    store = TieredKVCache(layout, pages, residual_slots=seqs + 2, residual_dtype=torch.bfloat16)
+    kw = dict(residual_slots=seqs + 2, residual_dtype=torch.bfloat16)
+    if hasattr(tiered_cache, "new_stores"):
+        store, = tiered_cache.new_stores(layout, seqs * nb + 2, device="cuda", **kw)
+    else:  # an older package
+        pages = torch.zeros(seqs * nb + 2, BS * TieredLayout.per_token_bytes(H, D, bits), dtype=torch.uint8, device="cuda")
+        store = tiered_cache.TieredKVCache(layout, pages, **kw)
     perm = torch.randperm(seqs * nb, device="cuda", generator=g)
     table = perm.view(seqs, nb).to(torch.int32)
     for s in range(seqs):

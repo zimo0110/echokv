@@ -97,7 +97,7 @@ def dequant_dense(store, dense: DensePrefill, block_table, dtype) -> tuple[torch
         k, v,
         dense.work,
         block_table, block_table.stride(0),
-        store.pages, store.pages.stride(0),
+        store.pages, store.pages.stride(0), store.pool_off,
         res, res.stride(0), res.stride(1), res.stride(2),
         store.block_res, store.res_group,
         num_warps=4,
@@ -214,12 +214,12 @@ if HAS_TRITON:
 
     @triton.jit
     def _dequant_group(
-        k_dst, v_dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min, v_scale, v_min, valid, quantized,
+        k_dst, v_dst, pages_ptr, PS, PO, blk, id0, id1, id2, h, k_scale, k_min, v_scale, v_min, valid, quantized,
         T0: tl.constexpr, BITS: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
-        VG: tl.constexpr, KC: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
+        VG: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
         """Dequantize tokens ``[T0, T0 + KG)`` of a block (one K group) into ``k_dst`` / ``v_dst`` ``[KG, D]``."""
-        rows = tile_rows(PS, blk, id0, id1, id2, h, T0, KG, BITS, D, BS, KC, O_DATA, CB)
+        rows = tile_rows(PS, PO, blk, id0, id1, id2, h, T0, KG, BITS, D, BS, O_DATA, CB)
         v = load_codes(pages_ptr, rows + CB // 2, D, BITS).to(tl.float32)
         v = tl.reshape(v, [KG, D // VG, VG]) * v_scale[:, :, None] + v_min[:, :, None]
         tl.store(v_dst, tl.reshape(v, [KG, D]).to(v_dst.dtype.element_ty), mask=valid[:, None])
@@ -227,15 +227,15 @@ if HAS_TRITON:
             k = load_codes(pages_ptr, rows, D, BITS).to(tl.float32) * k_scale[None, :] + k_min[None, :]
             tl.store(k_dst, k.to(k_dst.dtype.element_ty), mask=valid[:, None])
 
-    @triton.jit
+    @triton.jit(do_not_specialize=["PO"])
     def _dequant_kernel(
         k_out_ptr, v_out_ptr,
         work_ptr,
         bt_ptr, bt_s0,
-        pages_ptr, PS,
+        pages_ptr, PS, PO,
         res_ptr, res_s0, res_s1, res_s2,
         block_res_ptr, res_group_ptr,
-        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr,
+        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr,
         O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
         """One program per (context block, KV head); output is ``[token, H, D]``, contiguous."""
@@ -265,14 +265,14 @@ if HAS_TRITON:
             v_min = tl.load(vst + G + tl.arange(0, G)[None, :]).to(tl.float32)
             quantized = (rslot < 0) | (rgrp != g)
             if bits == 4:
-                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
-                               v_scale, v_min, valid, quantized, g * KG, 4, D, BS, KG, VG, KC, O_DATA, CB)
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, PO, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 4, D, BS, KG, VG, O_DATA, CB)
             elif bits == 8:
-                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
-                               v_scale, v_min, valid, quantized, g * KG, 8, D, BS, KG, VG, KC, O_DATA, CB)
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, PO, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 8, D, BS, KG, VG, O_DATA, CB)
             else:
-                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
-                               v_scale, v_min, valid, quantized, g * KG, 2, D, BS, KG, VG, KC, O_DATA, CB)
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, PO, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 2, D, BS, KG, VG, O_DATA, CB)
             if not quantized:  # the block's open K group is still in full precision
                 k_res = tl.load(res_ptr + rslot * res_s0 + offs_p[:, None] * res_s1 + h * res_s2 + offs_d[None, :])
                 tl.store(k_out_ptr + dst, k_res.to(k_out_ptr.dtype.element_ty), mask=valid[:, None])

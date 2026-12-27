@@ -14,21 +14,20 @@ import torch.nn.functional as F
 
 from echokv_vllm.host_slots import split_batch
 from echokv_vllm.kernels import decode as dec
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm.tiered_cache import TieredLayout, new_stores, write_layers
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 TRITON_OK = dec.HAS_TRITON and (DEVICE == "cuda" or os.environ.get("TRITON_INTERPRET") == "1")
 
 
-def build(h, d, bs, mem_bits, seq_lens, tier_plan, seed=0, num_blocks=None):
+def build(h, d, bs, mem_bits, seq_lens, tier_plan, seed=0, num_blocks=None, layers=2):
     """Fill a store with ``len(seq_lens)`` sequences; block i of each opens at tier_plan[i % n]."""
     g = torch.Generator().manual_seed(seed)
     blocks_per_seq = [-(-n // bs) for n in seq_lens]
     num_blocks = num_blocks or sum(blocks_per_seq) + 3
     layout = TieredLayout(num_kv_heads=h, head_size=d, block_size=bs, mem_bits=mem_bits)
-    per_tok = TieredLayout.per_token_bytes(h, d, mem_bits)
-    pages = torch.zeros(num_blocks, bs * per_tok + 32, dtype=torch.uint8, device=DEVICE)[:, : bs * per_tok]
-    store = TieredKVCache(layout, pages, residual_slots=len(seq_lens) + 2)
+    # Two layers, and only the last one is used: its pages do not start where the buffer does.
+    store = new_stores(layout, num_blocks, layers, residual_slots=len(seq_lens) + 2, device=DEVICE)[-1]
     perm = torch.randperm(num_blocks, generator=g)
     table = torch.zeros(len(seq_lens), max(blocks_per_seq), dtype=torch.int32)
     nxt = 0
@@ -46,7 +45,8 @@ def build(h, d, bs, mem_bits, seq_lens, tier_plan, seed=0, num_blocks=None):
             k[..., 1] += 30.0  # outlier channel
             v = torch.randn(hi - lo, h, d, generator=g)
             slots = table[s, bi].long() * bs + torch.arange(hi - lo, device=DEVICE)
-            store.write(k.to(DEVICE), v.to(DEVICE), slots, tier_plan[(bi + s) % len(tier_plan)])
+            k, v, bits = k.to(DEVICE), v.to(DEVICE), tier_plan[(bi + s) % len(tier_plan)]
+            write_layers(store.pool.stores, [k] * layers, [v] * layers, slots, bits)
     return store, table, torch.tensor(seq_lens, device=DEVICE)
 
 
@@ -161,7 +161,7 @@ def test_reads_and_writes_of_never_opened_blocks_are_safe(use_triton):
     # A mid-block write into a never-opened block opens it instead of using tier 0.
     b = unused[0]
     k = torch.randn(3, h, d, device=DEVICE)
-    store.write(k, k, b * bs + 5 + torch.arange(3, device=DEVICE), 4)
+    write_layers(store.pool.stores, [k] * 2, [k] * 2, b * bs + 5 + torch.arange(3, device=DEVICE), 4)
     assert int(store.tag[b]) == 4
 
 
@@ -200,7 +200,8 @@ def test_int4_only_kernel_matches_reference(mem):
     store, table, lens_t = build(h, d, bs, mem, lens, [4], seed=5)
     q = torch.randn(3, 4 * h, d, device=DEVICE)
     generic = dec._decode_triton(store, q, table, lens_t, d**-0.5, 2)
-    store.only_int4 = True
+    for st in store.pool.stores:
+        st.only_int4 = True
     got = dec._decode_triton(store, q, table, lens_t, d**-0.5, 2)
     ref = dec.decode_attention_torch(store, q, table, lens_t, d**-0.5)
     torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3)
@@ -209,7 +210,7 @@ def test_int4_only_kernel_matches_reference(mem):
     fresh = torch.tensor([[unused]], dtype=torch.int32, device=DEVICE)
     assert torch.isfinite(dec._decode_triton(store, q[:1], fresh, torch.tensor([9], device=DEVICE), d**-0.5, 2)).all()
     with pytest.raises(ValueError, match="pinned to INT4"):
-        store.open_blocks([unused], 8)
+        write_layers(store.pool.stores, [q[:1, :h]] * 2, [q[:1, :h]] * 2, torch.tensor([unused * bs]), 8)
 
 
 @pytest.mark.parametrize("use_triton", [False, True])

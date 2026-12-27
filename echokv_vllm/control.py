@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from functools import partial
 
 import torch
 
 from echokv_vllm.backend import EchoKVAttentionImpl
 from echokv_vllm.quant import SUPPORTED_BITS
+from echokv_vllm.scores import load_scores
 
 _LAYER_IDX = re.compile(r"layers\.(\d+)\.")
 
@@ -39,7 +39,7 @@ def iter_layers(model: torch.nn.Module) -> Iterator[tuple[str, EchoKVAttentionIm
 
 def get_state(model: torch.nn.Module) -> dict:
     """Per-layer tier, EMAs and storage counters, plus model-wide totals."""
-    layers = []
+    layers, pool = [], None
     written = {b: 0 for b in SUPPORTED_BITS}
     now = {b: 0 for b in SUPPORTED_BITS}
     for name, impl in iter_layers(model):
@@ -54,18 +54,17 @@ def get_state(model: torch.nn.Module) -> dict:
         }
         s = impl.store
         if s is not None:
+            pool = s.pool
             entry["tokens_written"] = {str(b): v for b, v in s.tokens_written.items()}
             entry["blocks_opened"] = {str(b): v for b, v in s.blocks_opened.items()}
             entry["downgraded_blocks"] = s.downgraded_blocks
             entry["squeezed_blocks"] = s.squeezed_blocks
             entry["demoted_blocks"] = s.demoted_blocks
             entry["sealed_groups"] = s.sealed_groups
-            entry["blocks_now"] = {str(b): int((s._tag_h == b).sum()) for b in SUPPORTED_BITS}
+            entry["blocks_now"] = {str(b): int((s.tiers == b).sum()) for b in SUPPORTED_BITS}
             entry["tiers_in_sync"] = s.tiers_in_sync()
             for b in SUPPORTED_BITS:
                 now[b] += entry["blocks_now"][str(b)]
-            entry["pool_free"] = s.pool_free
-            entry["pool_size"] = s.pool_size
             for b, v in s.tokens_written.items():
                 written[b] += v
         layers.append(entry)
@@ -77,6 +76,10 @@ def get_state(model: torch.nn.Module) -> dict:
         "tokens_written": {str(b): v for b, v in written.items()},
         "avg_stored_bits": avg_bits,  # as written: shrinking later does not lower it
         "avg_bits_now": sum(b * v for b, v in now.items()) / blocks if blocks else None,  # over blocks in the cache
+        "priced": pool is not None and pool.priced,  # tiers per block by price: tier_vector is unused
+        "price": pool.price if pool else None,
+        "pool_free": pool.free if pool else None,  # chunks of the pool all layers share
+        "pool_size": pool.size if pool else None,
         "layers": layers,
     }
 
@@ -110,17 +113,26 @@ def set_tier_vector(model: torch.nn.Module, bits: list[int] | int) -> int:
 
 
 def set_shrink_policy(model: torch.nn.Module, policy) -> int:
-    """Let ``policy(layer, store, chunks, candidates) -> (blocks, new tiers)`` pick what shrinks when
-    memory runs out, in place of the oldest blocks. ``None`` restores oldest-first. Under tensor
-    parallelism it must choose the same on every rank. Works before the first request too, when
-    the stores do not exist yet."""
+    """Let ``policy(pool, chunks) -> (layers, blocks, tiers)`` pick what shrinks when ``chunks`` pool
+    chunks are missing, before the built-in rule covers the rest; see ``pool.ChunkPool``. ``None``
+    removes it. Under tensor parallelism it must choose the same on every rank. Works before
+    the first request too, when the cache does not exist yet."""
     n = 0
-    for i, (_, impl) in enumerate(iter_layers(model)):
-        impl.shrink_policy = None if policy is None else partial(policy, i)
+    for _, impl in iter_layers(model):
+        impl.shrink_policy = policy
         if impl.store is not None:
-            impl.store.choose_shrinks = impl.shrink_policy
+            impl.store.pool.policy = policy
         n += 1
     return n
+
+
+def set_scores(model: torch.nn.Module, scores) -> int:
+    """Replace the table of how much blocks matter: ``[layers, scores.CLASSES]``, or a name for
+    ``scores.load_scores``. Needs a cache (serve one request first)."""
+    stores = [impl.store for _, impl in iter_layers(model)]
+    pool = stores[0].pool
+    pool.set_scores(load_scores(scores, pool.layers, stores[0].layout.block_size) if isinstance(scores, str) else scores)
+    return len(stores)
 
 
 def set_tau0(model: torch.nn.Module, tau0: float) -> int:
@@ -136,7 +148,7 @@ def reset_counters(model: torch.nn.Module) -> int:
     n = 0
     for _, impl in iter_layers(model):
         if impl.store is not None:
-            impl.store.reset_counters()
+            impl.store.pool.reset_counters()
         impl.forward_calls = 0
         n += 1
     return n

@@ -5,11 +5,11 @@ No vLLM fork: the backend changes only what vLLM asks every backend for.
 * ``customize_spec`` declares the page as one opaque byte state per token
   (``num_head_slots=1``, ``state_content_bytes`` sized for ``mem_bits``),
   so vLLM's cache manager, memory profiler and block tables budget exactly
-  the bytes ``TieredKVCache`` uses. Nothing is allocated outside vLLM's pool
-  except the per-layer chunk free list (8 bytes per chunk).
+  the bytes ``TieredKVCache`` uses. vLLM allocates all layers as one buffer;
+  the builder divides it into pages and one chunk pool for all layers.
 * The metadata builder does every host-side step once per step, for all
-  layers: it plans the step's writes (write_plan.py), opens blocks at each
-  layer's current tier, uploads all metadata in one copy, and runs the
+  layers: it plans the step's writes (write_plan.py), opens blocks and picks
+  their tiers (pool.py), uploads all metadata in one copy, and runs the
   canary for every layer at once on the step after a fire (δ̂ for every
   tier, averaged across TP ranks so all ranks reach the same decision,
   then each layer's controller ticks).
@@ -51,18 +51,22 @@ from echokv_vllm._util import to_device
 from echokv_vllm.canary import canary_kl, ring_view
 from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
-from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, split_batch
+from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, live_blocks, opened_blocks, split_batch
 from echokv_vllm.kernels import shrink
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_attention
 from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
 from echokv_vllm.kernels.tune import tune_decode, warm_prefill
 from echokv_vllm.quant import SUPPORTED_BITS
-from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout
+from echokv_vllm.scores import load_scores
+from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout, header_rows, make_stores, prepare
 from echokv_vllm.write_plan import SharedState, WriteMeta
 
 # Upper bound on decode splits per sequence: the split grid is fixed so a
 # CUDA graph can replay it, and longer sequences use longer splits.
 MAX_DECODE_SPLITS = 32
+
+# Steps between looks at which blocks are in use and how far they are from their request's end.
+REFRESH_STEPS = 16
 
 
 class EchoKVAttentionBackend(AttentionBackend):
@@ -298,8 +302,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         if sum(isinstance(getattr(x, "impl", None), EchoKVAttentionImpl) for x in every) != len(self._impls):
             # Cache groups share vLLM's blocks, but each layer keeps its own chunk pool in them.
             raise NotImplementedError("EchoKV does not support models with several KV cache groups")
-        for impl, cache in zip(self._impls, caches):
-            impl.bind(cache, self.shared)
+        self._bind(caches)
         tail = self.cap * (4 + 3 * len(self._impls)) + 64
         self._staging = _Staging(self.cap, cfg.canary_max_q, 3 + cfg.k_group, tail, self.device)
         self._cache_ptr = caches[0].data_ptr()
@@ -307,13 +310,46 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         if self.use_triton and self.device.type == "cuda":
             impl = self._impls[0]
             tune_decode(
-                impl.store.layout, self.num_heads, impl.controller.bits, impl.store.only_int4, self.num_splits,
+                impl.store.layout, self.num_heads, max(4, impl.controller.bits), impl.store.only_int4, self.num_splits,
                 impl.stash.dtype, self.device,
             )
             warm_prefill(impl.store, self.num_heads, impl.scale, impl.stash.dtype)
-            if not impl.store.only_int4 and 1 < impl.store.layout.chunks_per_page <= NEXTRA[8]:
+            pool = impl.store.pool
+            if not impl.store.only_int4 and 0 < pool.size < NEXTRA[8] * pool.layers * num_blocks:
                 shrink.warm(impl.store)  # INT8 in every block would not fit, whatever the controller starts at
         return True
+
+    def _bind(self, caches: list[torch.Tensor]) -> None:
+        """Divide vLLM's buffer between the layers' stores and their shared chunk pool."""
+        raw = caches[0].view(torch.uint8)  # [B, 1, bs, C] bytes
+        n, slots, bs, row = raw.shape
+        storage = raw.untyped_storage()
+        # The layers' views must tile the whole buffer: then it is ours to divide differently. (vLLM's
+        # own reads and writes of KV blocks are for connectors and zeroing, which it does not do here.)
+        starts = {c.view(torch.uint8).storage_offset() for c in caches}
+        if (
+            slots != 1
+            or len(starts) != len(caches)
+            or any(c.untyped_storage().data_ptr() != storage.data_ptr() or c.shape != caches[0].shape for c in caches)
+            or not 0 <= storage.nbytes() - len(caches) * n * bs * row < 4096
+        ):
+            raise RuntimeError(f"unexpected KV cache: {len(caches)} views of {tuple(raw.shape)} in {storage.nbytes()} bytes")
+        cfg = self.cfg
+        layout = TieredLayout(
+            num_kv_heads=self._impls[0].num_kv_heads, head_size=self._impls[0].head_size, block_size=bs,
+            mem_bits=cfg.mem_bits, k_group=cfg.k_group, v_group=cfg.v_group,
+        )
+        buf = torch.as_strided(raw, (len(caches) * n * bs * row,), (1,), 0)
+        for impl in self._impls:
+            impl.to(buf.device)
+        stores = make_stores(
+            layout, buf, n, [impl.residual for impl in self._impls], self.shared,
+            only_int4=cfg.controller.fixed_bits == 4 and cfg.mem_bits >= 4,
+            scores=load_scores(cfg.scores, len(caches), bs), priced=cfg.priced,
+        )
+        for impl, store in zip(self._impls, stores):
+            impl.store = store
+        stores[0].pool.policy = self._impls[0].shrink_policy
 
     # -- canary -----------------------------------------------------------
 
@@ -388,7 +424,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 self._run_canary()  # before this step's plan moves the K_ref ring
             if not dummy:
                 self._step += 1
-                if self._step % self.cfg.canary_interval == 0:
+                if self._step % self.cfg.canary_interval == 0 and not self.cfg.priced:
                     self._fire_pending = True
             nq = self.cfg.canary_max_q
             canary = np.zeros(nq, dtype=np.int64)
@@ -398,7 +434,14 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 k = min(nq, last_rows.size)
                 canary[:k] = last_rows[:k]
                 self._measure = (k, float(last_ctx[:k].mean()))
-            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens))
+            pool = self._impls[0].store.pool
+            live = None
+            if not dummy and not self._impls[0].store.only_int4:
+                live = live_blocks_of(cm, bs, lens)
+                if self._step % REFRESH_STEPS == 0:
+                    pool.refresh(*live())
+                pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
+            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live)
             if d_idx.size:
                 decode_rows, decode_reqs, decode_lens = decode
 
@@ -434,46 +477,37 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             prefill_off=prefill_off,
         )
 
-    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple):
+    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple, live=None):
         """Host side of the step's writes for every layer, then one upload."""
         shared = self.shared
+        stores = [impl.store for impl in self._impls]
         plan = shared.planner.plan(slots_cpu)
-        # Which blocks open is the same for every layer: offset-0 writes, plus
-        # writes into blocks never opened (vLLM warmup batches), which are
-        # never-opened in every layer alike. The tier each opens at is not.
-        store0 = self._impls[0].store
-        opens = plan.open_np
-        if plan.touched_np.size:
-            fresh = plan.touched_np[store0._tag_h[plan.touched_np] == 0]
-            if fresh.size:
-                opens = np.union1d(opens, fresh)
-        opened = []
-        if opens.size or plan.evictions:
-            for impl in self._impls:
-                st = impl.store
-                for ev in plan.evictions:  # rare; before the slot is reused below
-                    st._seal(ev)
-                if opens.size:
-                    opened.append(st.open_blocks(opens, impl.controller.bits, protect=plan.touched_np))
+        opened = prepare(stores, plan, np.array([impl.controller.bits for impl in self._impls]), live)
         shared.commit(plan)
         tail = [plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value]
-        for blocks, headers in opened:
-            tail += [blocks, headers.view(np.int64).reshape(-1)]
-        shrinks = shrink.collect([impl.store for impl in self._impls])
-        tail += [batch.rows for batch in shrinks]
+        if opened is not None:
+            tail += header_rows(stores, opened)
+        shrinks = shrink.collect(stores)
+        if shrinks is not None:
+            tail.append(shrinks.rows)
         fin_count, canary_rows, dec, tok, fin, views = self._staging.stage(
             plan.n_fin, canary, decode,
             (plan.tok_slot, plan.tok_res, plan.tok_sealed, plan.tok_kref), plan.fin, tail,
         )
         shared.apply_res_map(*views[:4])
         # Before the headers and the step's writes: opened blocks may own chunks these free.
-        n_open = 2 * len(opened)
-        for batch, rows in zip(shrinks, views[4 + n_open :]):
-            shrink.apply(batch, rows.view(-1, 4))
-        for impl, (ids, hdr) in zip(self._impls, zip(views[4 : 4 + n_open : 2], views[5 : 4 + n_open : 2])):
-            impl.store.write_headers(ids, hdr.view(-1, 2).view(torch.uint8))
+        if shrinks is not None:
+            shrink.apply(shrinks, views[-1].view(-1, 4))
+        if opened is not None:
+            stores[0].write_headers(views[4], views[5].view(-1, 2))
         write = WriteMeta(tok=tok, fin=fin, fin_count=fin_count, n_rows=plan.n_rows, n_fin=plan.n_fin)
         return write, canary_rows, dec
+
+
+def live_blocks_of(cm, block_size: int, lens: np.ndarray):
+    """``live_blocks`` when it is asked for (nothing if the host cannot know)."""
+    none = np.zeros(0, dtype=np.int64)
+    return lambda: live_blocks(cm, block_size, lens) or (none, none, none)
 
 
 class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
@@ -522,32 +556,10 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.shrink_policy = None  # see control.set_shrink_policy; outlives the store, which vLLM may replace
         self.forward_calls = 0  # eager forwards; CUDA-graph replays do not enter Python
 
-    def bind(self, kv_cache: torch.Tensor, shared: SharedState) -> None:
-        """Wrap ``kv_cache`` (this layer's slice of vLLM's pool) in a tiered store."""
-        raw = kv_cache.view(torch.uint8)  # [B, 1, bs, C] bytes
-        num_blocks, slots, block_size, row = raw.shape
-        if slots != 1 or raw.stride(3) != 1 or raw.stride(2) != row:
-            raise RuntimeError(
-                f"unexpected EchoKV cache view shape={tuple(raw.shape)} stride={raw.stride()}"
-            )
-        pages = torch.as_strided(raw, (num_blocks, block_size * row), (raw.stride(0), 1))
-        layout = TieredLayout(
-            num_kv_heads=self.num_kv_heads,
-            head_size=self.head_size,
-            block_size=block_size,
-            mem_bits=self.cfg.mem_bits,
-            k_group=self.cfg.k_group,
-            v_group=self.cfg.v_group,
-        )
-        dev = pages.device
-        self.residual = self.residual.to(dev)
-        self.kref_buf = self.kref_buf.to(dev)
-        self.stash = self.stash.to(dev)
-        self.store = TieredKVCache(
-            layout, pages, residual=self.residual, shared=shared,
-            only_int4=self.cfg.controller.fixed_bits == 4 and self.cfg.mem_bits >= 4,
-        )
-        self.store.choose_shrinks = self.shrink_policy
+    def to(self, device) -> None:
+        self.residual = self.residual.to(device)
+        self.kref_buf = self.kref_buf.to(device)
+        self.stash = self.stash.to(device)
 
     # vLLM resets this attribute on every impl when it frees a KV cache (the
     # small one it profiles memory with). The store must go too: it views the

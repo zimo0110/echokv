@@ -1,15 +1,15 @@
 """Shrink stored blocks to a lower tier (INT8 -> INT4 or INT2, INT4 -> INT2), all layers in one launch.
 
-The host side (``TieredKVCache._shrink``) only does bookkeeping: it picks blocks,
-frees their chunks and queues them. Once per step ``collect`` turns the queues of
-every layer into rows and ``apply`` runs them, before anything else touches the
-cache in that step: the freed chunks may already belong to blocks opened in it.
+The host side (``ChunkPool``) only does bookkeeping: it picks blocks, frees
+their chunks and queues them. Once per step ``collect`` turns the queue into rows
+and ``apply`` runs them, before anything else touches the cache in that step:
+the freed chunks may already belong to blocks opened in it.
 
 A shrunk block keeps a prefix of its own chunks, so source and destination
 overlap. Two kernels keep that safe: the first requantizes into a scratch buffer
-shaped like the kept part of a page, the second copies it back. vLLM allocates
-all layers in one buffer, so each row carries the byte offset of its layer's
-pages and one launch covers them all.
+shaped like the kept part of a block, the second copies it back. All layers
+live in one buffer, so each row carries the byte offset of its layer's pages
+and one launch covers them all.
 
 Numerics match ``echokv_vllm.quant`` exactly: dequantize, then quantize the
 result as if it were new. (Every ``code * scale`` is exact in fp32, so fusing
@@ -27,12 +27,13 @@ from echokv_vllm._util import to_device
 from echokv_vllm.kernels.decode import HAS_TRITON, _use_triton
 from echokv_vllm.kernels.write import _FP16_TINY, _consts, _triton_shapes_ok
 from echokv_vllm.quant import dequantize, dequantize_with, quantize, quantize_with, stats_along
+from echokv_vllm.tiered_cache import ALIGN
 
 if HAS_TRITON:
     import triton
     import triton.language as tl
 
-    from echokv_vllm.kernels.common import load_codes
+    from echokv_vllm.kernels.common import load_codes, pool_base
     from echokv_vllm.kernels.write import _round_half_even, _row_base, _store_codes
 
 SCRATCH_BYTES = 32 * 2**20  # outside vLLM's KV pool, so bounded; larger batches take several launches
@@ -40,26 +41,20 @@ SCRATCH_BYTES = 32 * 2**20  # outside vLLM's KV pool, so bounded; larger batches
 
 @dataclass
 class ShrinkBatch:
-    """Blocks to shrink in stores that share one allocation (and one layout)."""
+    """Blocks to shrink in stores that share one pool."""
 
     stores: list
-    owner: np.ndarray  # [n] index into ``stores``
-    rows: np.ndarray  # [n, 4] int64: byte offset of the store's pages, block, tier now, new tier
+    layer: np.ndarray  # [n] index into ``stores``
+    rows: np.ndarray  # [n, 4] int64: byte offset of the layer's pages, block, tier now, new tier
 
 
-def collect(stores) -> list[ShrinkBatch]:
-    """Take what the stores have queued: one batch per allocation (one in vLLM), none if nothing is queued."""
-    groups: dict[tuple, tuple[list, list, list]] = {}
-    for st in stores:
-        ops = st.take_shrinks()
-        if not len(ops):
-            continue
-        key = (st.pages.untyped_storage().data_ptr(), st.pages.stride(0), st.layout)
-        members, owner, rows = groups.setdefault(key, ([], [], []))
-        owner.append(np.full(len(ops), len(members), dtype=np.int64))
-        rows.append(np.concatenate([np.full((len(ops), 1), st.pages.storage_offset(), dtype=np.int64), ops], 1))
-        members.append(st)
-    return [ShrinkBatch(m, np.concatenate(o), np.concatenate(r)) for m, o, r in groups.values()]
+def collect(stores) -> ShrinkBatch | None:
+    """Take what the pool of ``stores`` (all its layers) has queued; None if nothing is."""
+    ops = stores[0].pool.take_shrinks()
+    if not len(ops):
+        return None
+    starts = np.array([st.pages.storage_offset() for st in stores], dtype=np.int64)
+    return ShrinkBatch(stores, ops[:, 0], np.concatenate([starts[ops[:, 0]][:, None], ops[:, 1:]], 1))
 
 
 def apply(batch: ShrinkBatch, rows: torch.Tensor | None = None) -> None:
@@ -75,7 +70,8 @@ def apply(batch: ShrinkBatch, rows: torch.Tensor | None = None) -> None:
 
 def flush(stores) -> None:
     """``collect`` and ``apply`` in one call (standalone stores; the backend uploads the rows itself)."""
-    for batch in collect(stores):
+    batch = collect(stores)
+    if batch is not None:
         apply(batch)
 
 
@@ -89,7 +85,7 @@ def warm(store) -> None:
 
 def _apply_torch(batch: ShrinkBatch) -> None:
     for i, st in enumerate(batch.stores):
-        rows = batch.rows[batch.owner == i]
+        rows = batch.rows[batch.layer == i]
         for old, new in np.unique(rows[:, 2:], axis=0).tolist():
             pick = (rows[:, 2] == old) & (rows[:, 3] == new)
             _shrink_torch(st, to_device(torch.from_numpy(rows[pick, 1]), st.device), old, new)
@@ -122,13 +118,14 @@ if HAS_TRITON:
 
     # The rows sit at any offset of the step's upload: specializing on their
     # alignment would compile again while serving.
-    @triton.jit(do_not_specialize=["rows_ptr"])
+    @triton.jit(do_not_specialize=["rows_ptr", "PA"])
     def _requantize_kernel(
-        pages_ptr, PS, rows_ptr, out_ptr, SB, tiny,
-        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr,
+        pages_ptr, PS, PA, rows_ptr, out_ptr, SB, tiny,
+        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr,
         O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
-        """One K group of one head: read it at the old tier, write it to scratch at the new one."""
+        """One K group of one head: read it at the old tier, write it to scratch at the new one. ``PA``: where the
+        pool starts in the allocation, in units of ALIGN."""
         i = tl.program_id(0)
         h = tl.program_id(1)
         grp = tl.program_id(2)
@@ -137,13 +134,15 @@ if HAS_TRITON:
         new = tl.load(rows_ptr + i * 4 + 3).to(tl.int32)
         if old == 0:  # warmup
             return
-        layer_ptr = pages_ptr + tl.load(rows_ptr + i * 4)
+        start = tl.load(rows_ptr + i * 4)
+        layer_ptr = pages_ptr + start
+        PO = PA - start // 64
         blk = tl.load(rows_ptr + i * 4 + 1)
         page_ptr = layer_ptr + blk * PS
         entry_ptr = out_ptr + i.to(tl.int64) * SB
         levels = ((1 << new) - 1).to(tl.float32)
         off = grp * KG + tl.arange(0, KG)
-        src = _row_base(layer_ptr, PS, blk, off, old, h, D, BS, KC, O_DATA, CB)
+        src = _row_base(layer_ptr, PS, PO, blk, off, old, h, D, BS, O_DATA, CB)
         tpc = (2 * BS) // new
         dst = (O_DATA - O_V) + (off // tpc) * CB + h * ((BS * D) // 4) + (off % tpc) * ((D * new) // 8)
 
@@ -185,10 +184,10 @@ if HAS_TRITON:
         tl.store(out_stats + at + G, vmn16)
         _store_codes(entry_ptr, dst + CB // 2, tl.reshape(vq, [KG, D]), new, KG, D)
 
-    @triton.jit(do_not_specialize=["rows_ptr"])
+    @triton.jit(do_not_specialize=["rows_ptr", "PA"])
     def _copy_back_kernel(
-        pages_ptr, PS, rows_ptr, in_ptr, SB,
-        WORDS: tl.constexpr, KC: tl.constexpr, O_V: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
+        pages_ptr, PS, PA, rows_ptr, in_ptr, SB,
+        WORDS: tl.constexpr, O_V: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
         """``WORDS`` 32-bit words of one scratch entry back into the block, then its new tier."""
         i = tl.program_id(0)
@@ -198,16 +197,14 @@ if HAS_TRITON:
         second = rel >= (O_DATA - O_V) + CB  # the second chunk's codes: INT4 only
         if (old == 0) | (second & (new != 4)):
             return
-        layer_ptr = pages_ptr + tl.load(rows_ptr + i * 4)
-        page_ptr = layer_ptr + tl.load(rows_ptr + i * 4 + 1) * PS
-        chunk = tl.load((page_ptr + 4).to(tl.pointer_type(tl.int32))).to(tl.int64)
-        own = tl.load(rows_ptr + i * 4 + 1) * PS + O_V + rel
-        extra = (chunk // KC) * PS + O_DATA + (chunk % KC) * CB + (rel - (O_DATA - O_V) - CB)
+        page = tl.load(rows_ptr + i * 4) + tl.load(rows_ptr + i * 4 + 1) * PS
+        chunk = tl.load((pages_ptr + page + 4).to(tl.pointer_type(tl.int32)))
+        extra = pool_base(PA, chunk, CB) + (rel - (O_DATA - O_V) - CB)
         w = tl.arange(0, WORDS)
         x = tl.load((in_ptr + i.to(tl.int64) * SB + rel).to(tl.pointer_type(tl.int32)) + w)
-        tl.store((layer_ptr + tl.where(second, extra, own)).to(tl.pointer_type(tl.int32)) + w, x)
+        tl.store((pages_ptr + tl.where(second, extra, page + O_V + rel)).to(tl.pointer_type(tl.int32)) + w, x)
         if rel == 0:
-            tl.store(page_ptr, new.to(tl.uint8))
+            tl.store(pages_ptr + page, new.to(tl.uint8))
 
 
 def _apply_triton(lead, rows: torch.Tensor) -> None:
@@ -225,12 +222,13 @@ def _apply_triton(lead, rows: torch.Tensor) -> None:
     piece = min((stats + cb) & -(stats + cb), cb & -cb, 4096)
     c = _consts(lead)
     ps = lead.pages.stride(0)
+    pa = lead.chunks.storage_offset() // ALIGN
     for part in rows.split(scratch.shape[0]):
         n = part.shape[0]
         _requantize_kernel[(n, L.num_kv_heads, L.k_groups_per_block)](
-            pages, ps, part, scratch, entry, _FP16_TINY, VG=L.v_group, O_V=o["v_stats"], **c,
+            pages, ps, pa, part, scratch, entry, _FP16_TINY, VG=L.v_group, O_V=o["v_stats"], **c,
         )
         _copy_back_kernel[(n, entry // piece)](
-            pages, ps, part, scratch, entry,
-            WORDS=piece // 4, KC=c["KC"], O_V=o["v_stats"], O_DATA=c["O_DATA"], CB=cb,
+            pages, ps, pa, part, scratch, entry,
+            WORDS=piece // 4, O_V=o["v_stats"], O_DATA=c["O_DATA"], CB=cb,
         )

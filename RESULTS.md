@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-11-03.
+Last updated: 2026-12-26.
 
 ## TL;DR
 
@@ -377,7 +377,8 @@ against 0.53 s for stock's flash-attention (prefill and decode together).
 KV writes are 0.07 s.
 
 **Throughput,** 256 × (1,024 in, 256 out), 8 GiB KV, from
-`graphs_short.json`. Memory isn't the limit here, so this measures overhead.
+`graphs_short.json`. (Corrected 2026-12-26: memory does limit stock here. Its cache holds about 51
+of these requests, so EchoKV loses in spite of running more at once.)
 
 | config | KV tokens | out tok/s | speed |
 |---|---:|---:|---:|
@@ -404,7 +405,35 @@ from `graphs_latency.json`:
   first token.**
 - **Time per output token is 2.5–4× stock's.** EchoKV admits more
   requests at once, so each decodes alongside more others, and its decode
-  kernel is about 2× flash-attention's GPU time.
+  kernel is slow. (Corrected 2026-12-26: per decode call it takes 2.2–2.5×
+  flash-attention's time, measured on an H100. The 2× in the profile compares it with stock's
+  prefill and decode together.)
+- **EchoKV used more memory than stock in these runs:** its residual buffer,
+  about 2 GiB at vLLM's default of 1,024 sequences, sits outside the 8 GiB.
+  The benchmark drivers now count it.
+
+## GPU: one Modal H100, `fast-decode` first look (2026-12-26)
+
+Llama-3.1-8B, 8 GiB KV per config, EchoKV's residual buffer included. One run per config, so small
+differences (such as live against INT4) mean nothing. Raw files: `results/echokv_gpu/20261226_231633/`.
+All GPU unit tests (103 passed, 3 skipped) and end-to-end tests (3 passed) pass.
+
+**Decode kernel,** µs per layer and step (× flash-attention on bf16):
+
+| sequences × tokens | flash bf16 | INT4 main | INT4 new | INT8 main | INT8 new |
+|---|---:|---:|---:|---:|---:|
+| 64 × 1K | 107 | 238 (2.23×) | **98 (0.92×)** | 241 (2.25×) | 109 (1.01×) |
+| 16 × 8K | 185 | 455 (2.45×) | **180 (0.97×)** | 468 (2.52×) | 198 (1.07×) |
+| 32 × 8K | 370 | 891 (2.41×) | **346 (0.94×)** | 939 (2.54×) | 384 (1.04×) |
+| 4 × 32K | 189 | 465 (2.47×) | **168 (0.89×)** | 472 (2.50×) | 181 (0.96×) |
+
+**Throughput,** 256 × (1,024 in, 256 out):
+
+| config | KV tokens | out tok/s | speed |
+|---|---:|---:|---:|
+| stock vLLM (bf16) | 65,536 | 3,540 | 1.00× |
+| EchoKV INT4 | 195,072 (2.98×) | 4,576 | **1.29×** (round 7: 0.90×) |
+| live, 4-bit budget | 195,072 (2.98×) | 4,605 | 1.30×, every layer at INT4 |
 
 ## GPU: Modal H100 / H200, round 6 (commit `b95f4b8`)
 
@@ -533,6 +562,7 @@ bash scripts/echokv_gpu_validate.sh                                   # tests + 
 MODEL=unsloth/Llama-3.1-8B-Instruct bash scripts/echokv_gpu_validate.sh  # ungated Llama mirror
 bash scripts/echokv_bench_h100.sh                                      # 4x H100: 8B, then 70B TP=4
 bash scripts/echokv_bench_graphs.sh                                    # round 7: CUDA graphs, ~35 min
+bash scripts/echokv_lambda_h100.sh                                     # branch fast-decode vs stock and main, 1x H100, ~80 min
 ```
 
 ## Next

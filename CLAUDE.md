@@ -7,7 +7,7 @@ vLLM 0.32.0 with no fork.
 **Goal: something that really works in vLLM, not paper numbers.** Decide technical questions by
 measuring, and compare against stock vLLM.
 
-Status below is as of 2026-12-26; the last code and GPU results are from 2026-11-03.
+Status below is as of 2026-12-26.
 Update this file when a new round lands. Full numbers live in [RESULTS.md](RESULTS.md).
 
 ## Where things stand
@@ -16,8 +16,11 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
   Spark and one H100.
 - `decode-speed` (9a2a66b) = `main` + one commit that rewrites the decode kernel.
   **It has never run on a GPU**: no speed number, and not even a real GPU compile.
-  The CPU
-  tests, CPU end-to-end test and Triton-interpreter suite pass (rechecked 2026-12-26).
+  The CPU tests,
+  CPU end-to-end test and Triton-interpreter suite pass (rechecked 2026-12-26).
+- `fast-decode` (from `decode-speed`, local only) = new decode, dequantize and startup-tuning code, a new page
+  layout, and fixes from a full audit. **Runs on one H100, passes every GPU test there, and beats
+  stock on the workload round 7 lost** (1.29x). See the next two sections.
 - The other branches (`async-h2d`, `fused-prefill`, `round5`, `round6`, `round7`) are merged history.
 
 ### What works
@@ -29,7 +32,21 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Latest run: round 7, one H100, Llama-3.1-8B, 8 GiB KV
+### Latest run: fast-decode, first look, one H100, Llama-3.1-8B, 8 GiB KV (2026-12-26)
+
+Raw files: `results/echokv_gpu/20261226_231633/`. One run per config.
+
+| | stock | round 7 (`main`) | `fast-decode` INT4 |
+|---|---:|---:|---:|
+| throughput, 1K in / 256 out | 3,540 tok/s | 0.90x (its own session) | 4,576 tok/s (**1.29x**) |
+| decode kernel, 64 x 1K, us per layer (stock: flash-attention) | 107 | 238 | **98** |
+| decode kernel, 32 x 8K, us per layer | 370 | 891 | **346** |
+
+- The live controller (4-bit budget) got 1.30x but kept all 32 layers at INT4: same system as fixed INT4.
+- INT2 is barely faster than INT4 (94 against 98 us) although it reads less, so the kernel is still
+  limited by instructions, not memory bandwidth.
+
+### Before that: round 7, one H100, same setup
 
 Raw files: `results/echokv_gpu/20261103_143942/Llama-3.1-8B-Instruct/`
 
@@ -42,29 +59,69 @@ Raw files: `results/echokv_gpu/20261103_143942/Llama-3.1-8B-Instruct/`
 | attention kernel GPU time in the profile | 531 ms | 1,077 ms (decode kernel) |
 
 So on an H100, EchoKV wins on TTFT, ties on throughput under load, and **loses on time per
-output token and on short prompts**. The decode kernel is its largest cost.
+output token and on short prompts**. Median end-to-end time at 16 users is also worse (9.5 s against
+7.9 s) and about even at 32 (16.0 against 16.1 s). The decode kernel is its largest cost.
+
+### The fast-decode rewrite: what was wrong, what changed (2026-12-26)
+
+- **Diagnosis:** at 64 sequences x ~1.1K tokens, `main`'s decode kernel takes 257 us per layer, about
+  10x what its memory reads need (INT4 reads 3.2x fewer bytes than bf16). It was limited by
+  instructions, not bandwidth: every code was converted to a dequantized float, and 255 registers per
+  thread left room for ~4 programs per SM. At 8K prompts and 16 users that one kernel is ~70% of the
+  median inter-token time.
+- **Fix:** the dot products run on the codes (`x = 1 + code / 2**bits`, built by bit operations), with
+  scales folded into the queries and softmax weights and mins added as offsets. Codes are packed so
+  one shift and mask yields two. Offline sm_90 compile, issue cycles per 64-token block (a lower
+  bound, 4 schedulers per SM): **2,436 on `main`, 743-892 now for INT4.**
+- **Other changes:** launch config timed at startup on a realistic synthetic cache (`kernels/tune.py`;
+  Triton's autotuner was timing a warmup batch); chunks of <= 16 tokens use the decode kernel; the
+  fused prefill kernel is gone; dense prefill memory is bounded; the live controller cannot pick a
+  tier above the budget; speculative decoding, KV transfer and several KV cache groups are refused
+  (they would corrupt the cache).
+- **What the simulation predicted beforehand:** throughput against stock at 0.5x / 0.25x of
+  `main`'s decode time: 1.17 / 1.39 at 1K in, 256 out; 1.25 / 1.45 at 8K in, 256 out, 16 users;
+  1.90 at 1K in, 1K out (0.25x).
+- **Time per output token at 8K / 256 out with 16 running requests stays above stock's 13 ms**
+  whatever the kernel does: other requests' prefills add ~16 ms. Capping EchoKV with
+  `--max-num-seqs` near 7-8 trades throughput for it.
+
+### Not proven yet (say so when reporting results)
+
+- **Quality has only been measured as perplexity on 2,048-token WikiText passages.** The plugin has
+  no task-accuracy result (GSM8K, HotpotQA, RULER) and no quality result at long context, although
+  its best speedups are at 32K-128K. The old task scores used a different quantizer and code path.
+- **GPU quality has not been rerun since round 6.** Round 7 checked only unit tests, end-to-end
+  tests and graphs-vs-eager text.
+- **Throughput prompts are random tokens**, not real text.
+- **8 GiB of KV is a deliberately small budget** (stock fits ~7 requests of 8K). With more memory,
+  the capacity advantage shrinks; at 4 users on the Spark EchoKV only ties stock.
+- **70B speed after CUDA graphs is unknown.** Before them, 70B INT4 at 16 users did 147 tok/s
+  against 252, with time per output token of 86 ms against 39.
+- **Live vs static INT4:** no win anywhere, and live was slower on 8B at 32K (0.93x against 1.05x
+  stock, round 6, H200).
 
 ### Next steps
 
-1. **Measure `decode-speed` on one H100.** Baseline to beat: 1,077 ms in `profile`.
-   ```bash
-   modal run --detach scripts/modal_bench_h100.py --script graphs --steps "unit decode profile short latency cap7"
-   ```
-   - `decode` times the kernel alone against flash-attention. There is no "before" number for it:
-     to get one, run `evaluation/serving/echokv_decode_bench.py` against `main`'s kernels too.
+1. **Finish measuring `fast-decode` on one H100** with `scripts/echokv_lambda_h100.sh`, on Modal
+   (`--script fast`) or plain Ubuntu. `check`, `kernel` and `short` are done.
+   - It stops before the benchmarks if the GPU tests fail, times `main`'s kernel next to the new
+     one, and writes `SUMMARY.md`.
    - `cap7` caps EchoKV at stock's 7 running requests, which separates kernel speed from
      concurrency in time per output token.
 2. **Rerun 70B TP=4** (`scripts/echokv_bench_h100.sh`). The 70B numbers (0.93-0.98x throughput)
    and the 8B 32K numbers on Modal predate CUDA graphs.
-3. **Find a workload where per-layer adaptation matters** (e.g. RULER). See "the controller" below.
+3. **Measure plugin quality on real tasks and long context**, over several seeds.
+4. **Find a workload where per-layer adaptation matters.** Single- and multi-needle RULER already
+   failed to separate INT4 from FP16 in the old work, so it needs to be something harder.
 
 ## What didn't work (don't retry without a new reason)
 
 ### Plugin, performance
 
 - **Fused Triton prefill kernel as the default.** It dequantizes the whole context again for each
-  query tile, so it is quadratic (~250 s per 32K prompt on the Spark). Prefill now dequantizes
-  once and calls flash-attention; the fused kernel only handles steps with chunks <= 64 tokens.
+  query tile, so it is quadratic (~250 s per 32K prompt on the Spark), and even for short chunks one
+  program walks the whole context. Prefill dequantizes once and calls flash-attention; `fast-decode`
+  removed the fused kernel.
 - **Python work per layer.** The first version ran at 0.46-0.49x stock. Even after fixes, round 6
   left the H100 idle about two thirds of the time. All host work now happens once per step in the
   metadata builder.
@@ -87,14 +144,51 @@ output token and on short prompts**. The decode kernel is its largest cost.
 
 - **The paper's GSM8K-Hard headline does not reproduce.** Over 3 seeds x 500 prompts, mean
   accuracy is 0.475 for EchoKV, 0.479 for FP16 and 0.471 for static INT4, and average bits range
-  from 5.1 to 6.95 (`results/serving/section63_repro/aggregate.json`). HotpotQA and RULER@128K
-  were never rechecked over several seeds.
+  from 5.1 to 6.95 (`results/serving/section63_repro/aggregate.json`). Even seed 0 did not repeat
+  itself (0.488, then 0.464). HotpotQA and RULER@128K were never rechecked over several seeds.
+- **`PAPER_DRAFT.md` and `paper/main.tex` still make the old claim.** `main.tex` also calls the
+  canary signal reproducible across seeds. Neither was corrected after the check failed.
 - **No INT4 deficit to recover:** 70B FP16 vs INT4 on the fork, n=1000, differs by 0.010 (p=0.32).
 - **Closed loop on the fork:** scored below static INT4, or drifted to all-INT8. Upgrade-only
   warmup and grace periods did not fix it.
 - **`evaluation/motivation/kivi.py` is buggy.** Its clamped integer zero-point misreconstructs
   groups that don't span zero. The paper's emulation used it, so distrust those numbers and never
   use it for new measurements; use `echokv_vllm/quant.py`.
+- **Old results by workload** (emulation: quantized in a hook, cache still FP16). Single seed.
+
+  | model, workload | FP16 | INT4 | INT8 | EchoKV (avg bits) |
+  |---|---:|---:|---:|---:|
+  | Llama 70B HotpotQA, n=500 | 0.682 | 0.686 | 0.684 | 0.682 (4.55) |
+  | Llama 70B RULER@128K, n=100 | 1.00 | 1.00 | - | 1.00 (3.98) |
+  | Llama 70B tau-Bench airline, n=50 | 0.26 | 0.20 | 0.30 | 0.29 (7.85) |
+  | Llama 70B tau-Bench retail, n=50 | 0.22 | 0.20 | 0.14 | 0.22 (7.95) |
+  | Qwen 72B GSM8K-Hard, n=500 | 0.650 | 0.664 | 0.660 | 0.650 (8.0) |
+  | Qwen 72B HotpotQA, n=500 | 0.680 | 0.670 | 0.682 | 0.680 (7.9) |
+  | Qwen 72B RULER@128K, n=100 | 1.00 | 1.00 | - | 1.00 (4.05) |
+  | Qwen 72B tau-Bench airline, n=50 | 0.20 | 0.36 | 0.36 | 0.44 (8.0) |
+  | Qwen 72B tau-Bench retail, n=50 | 0.10 | 0.20 | 0.14 | 0.16 (8.0) |
+
+  None of these shows EchoKV beating static INT4 in a way that would hold up. On tau-Bench, EchoKV
+  is scored on 45 tasks and the rest on 50, the user is a scripted stub, and Qwen FP16 scoring
+  *below* INT4 shows how noisy n=50 is. On Qwen the controller mostly just picked INT8.
+- **Ignore the "p=0.0000, +0.16" in `results/serving/qwen72b/gsm8k_hard.log`.** It appears to
+  compare Qwen with Llama's reference scores. Against Qwen's own FP16 there is no difference.
+- **Terminal-Bench:** one FP16 baseline run, 0 of 9 tasks solved. EchoKV was never scored on it.
+- **NVFP4 baseline:** 0.472 on GSM8K-Hard (FP16 0.488) and worst on airline (0.16). Emulated only.
+- **INT2 on long prompts collapses:** static INT2 scores 0.13 on RULER@32K and 0.00 at 64K (8B).
+- **Canary designs that failed.** A canary with one KL value stayed low while INT2 was failing at
+  64K, so the controller moved *toward* INT2. A canary that reads the live cache feeds back on
+  itself and collapses to all-INT2 or all-INT8. The plugin instead measures every tier against a
+  separate FP32 ring of recent keys. That ring is only 64 tokens, so whether it notices damage at
+  long context is untested.
+- **The canary's signal is weak as a predictor.** Its KL tracks loss within a request on RULER
+  (rho 0.16, or 0.37 over the first 8 tokens) but not on GSM8K (about 0).
+- **Scaling tau by sqrt(context)** saved memory on RULER@128K (7.55 to 3.98 bits), but accuracy was
+  1.00 either way, so the exponent was never really tested. It is off by default in the plugin.
+- **Unexplained:** on the fork, the canary's INT4 reading swung 15x between prompt seeds, against
+  1.2-1.5x on an INT8 or FP16 cache. The cause was never found.
+- **Bugs that spoiled early runs:** motivation gates v3-v7 averaged loss over padding after EOS, and
+  partial scores were cast to int before session 14. Don't cite numbers from before those fixes.
 - **The fork is abandoned** and lived on a lab machine that is no longer reachable.
 
 ## Code map
@@ -105,10 +199,10 @@ output token and on short prompts**. The decode kernel is its largest cost.
 | `echokv_vllm/tiered_cache.py` | page layout, chunk pool, LRU demotion to INT2, PyTorch oracle |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |
-| `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, shared loaders in `common` |
+| `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, shared loaders in `common`, startup tuning in `tune` |
 | `echokv_vllm/canary.py`, `controller.py` | KL measurement per tier; lowest tier under tau |
 | `echokv_vllm/config.py` | every `ECHOKV_*` setting |
-| `evaluation/serving/echokv_*.py` | benchmark drivers (`echokv_decode_bench.py` is on `decode-speed` only) |
+| `evaluation/serving/echokv_*.py` | benchmark drivers ; shared settings in `echokv_common.py`, summary in `echokv_report.py` |
 | `scripts/echokv_*.sh`, `scripts/modal_bench_h100.py` | GPU benchmark scripts |
 | `results/echokv_gpu/` | raw GPU results; `MODAL_RUNS.md` says which folder is what |
 
@@ -120,6 +214,12 @@ speed fixes. Trust RESULTS.md and the code.
 `evaluation/serving/run_*.py`, `scripts/NN_*.sh`, `paper/`, `LOGS/`, and the root docs other than
 README and RESULTS. `HANDOFF.md` and `HADNOFF2.md` are the best summaries of that work; where they
 disagree on GSM8K-Hard, `HANDOFF.md` is newer.
+
+Where to dig further: `CHANGELOG.md` and `LOGS/` (session by session), `REPORT.md` (status table,
+decision log, open questions), `VLLM_CHANGELOG.md` (the fork), `BENCHMARKS.md` (old run recipes and
+known gaps). They were written as the work went on, so earlier entries claim wins that later ones
+withdraw. `ARCHITECTURE.md` describes the old design: for example, its rule that existing blocks are
+never modified does not hold in the plugin, which demotes old blocks to INT2 under memory pressure.
 
 Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_patches/` applied
 (read it for vLLM internals). `../echokv_old` is the original research repo, already merged here.
@@ -136,6 +236,8 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
 - **Give buffers an explicit dtype.** vLLM builds layers with bf16 as the default dtype, which
   once crashed the canary.
 - **vLLM's dummy steps must write nothing** (`is_dummy_step`).
+- **Bound every per-step GPU buffer.** vLLM's memory profiling never sees them. Its default dummy batch
+  is 1,024 requests of 16 tokens.
 - **Keep kernels within ~100 KB of shared memory** (the Spark's limit).
 
 ## Testing
@@ -159,7 +261,15 @@ docker run --rm -v "$PWD":/work echokv-triton-interp python -m pytest -q -p no:c
 ```
 Runs the Triton kernels in the interpreter, about 3 min (92 passed, 4 skipped). Running the test
 files in parallel containers takes about 100 s. **Run it after any kernel change.** Start
-Docker Desktop first (`open -a Docker`). It checks logic, not GPU compilation or speed.
+Docker Desktop first (`open -a Docker`). It checks logic, not GPU compilation or speed. It truncates
+to bf16 where a GPU rounds.
+
+```bash
+docker build -t echokv-triton-compile docker/triton-compile
+docker run --rm -v "$PWD":/work echokv-triton-compile python scripts/echokv_compile_check.py   # --arch 121: Spark
+```
+Compiles every kernel to H100 machine code without a GPU (~40 s) and prints registers, spills and
+issue cycles. It catches compile errors and shows instruction cost; it does not measure speed.
 
 On a GPU machine, run `scripts/echokv_gpu_validate.sh` first (it sets up `.venv-gpu`), then
 `scripts/echokv_bench_graphs.sh`. Set `ECHOKV_CHECK_HOST_SLOTS=1` to check the host slot mapping
@@ -169,7 +279,12 @@ against vLLM on every step.
 
 - **Modal can swap H200s in for `gpu="H100"`.** Use `H100!` and check `gpus.txt`. The round 6 8B
   numbers are from an H200 even though the folder says h100, so don't compare them with round 7.
-- The Modal CLI is not installed or logged in on this Mac (`pip install modal`, `modal token new`).
+- The Modal CLI is in `~/modal-env/bin/modal`, logged in (free $30 a month; an H100 is about $4.30/h).
+- **Commit work as it lands, and log it:** a `LOGS/session_<date>_<n>.md` per session, and each GPU
+  run's console log and traces inside its results folder.
+- **Give EchoKV the same total memory.** Its residual buffer (full-precision K of open groups) sits
+  outside vLLM's KV pool: 2 GiB at vLLM's default of 1,024 sequences, which older results did not
+  count. The drivers now use 256 sequences for every config and take the buffer off EchoKV's cache.
 - Always run stock in the same session. The Spark's speed varied about 2x between sessions.
 - Profiler scopes (`echokv.*`) miss CUDA-graph replays. Use per-kernel GPU times instead.
 - After a run, add the numbers to RESULTS.md and the folder to `MODAL_RUNS.md`.
@@ -178,4 +293,5 @@ against vLLM on every step.
 
 - A preempted and recomputed request can give a different, equally valid greedy output.
 - The memory budget is per layer; layers can't lend each other chunks.
-- Not supported: sliding window, ALiBi, soft cap, sinks, KV sharing, MLA, encoder-decoder.
+- Not supported: speculative decoding, KV transfer / offloading, models with several KV cache groups,
+  sliding window, ALiBi, soft cap, sinks, KV sharing, MLA, encoder-decoder.

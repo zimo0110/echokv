@@ -108,7 +108,8 @@ def test_full_cache_shrinks_old_blocks_in_vllm(tmp_path, graphs):
 
     with ThreadPoolExecutor(1 if graphs else 2) as pool:  # two small engines side by side
         tight, roomy = pool.map(run, ("tight", "roomy"), (6, 8), (9, 256))
-    assert all(x["demoted_blocks"] == 0 for x in tight["state"]["layers"])
+    if not graphs:  # with graphs, finished requests came before (--recycle): their blocks may drop to INT2
+        assert all(x["demoted_blocks"] == 0 for x in tight["state"]["layers"])
     assert sum(x["squeezed_blocks"] for x in tight["state"]["layers"]) > 0
     assert all(x["squeezed_blocks"] == 0 for x in roomy["state"]["layers"])
     assert all(x["tiers_in_sync"] for r in (tight, roomy) for x in r["state"]["layers"])  # the shrinks really ran

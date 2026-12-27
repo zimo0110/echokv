@@ -32,7 +32,7 @@
 #   quality   WikiText perplexity at 2K and 8K context: stock, INT8, INT4              ~9 min
 #             (TAUS="0.003 0.01" LIVE_BITS=6 adds the live controller)
 #   tasks     GSM8K with 4K-token prompts, 8K retrieval and drift from stock on real text,
-#             all with a full cache (TASKS sets the configs)                         ~5 min per config
+#             all with a full cache (TASKS: configs, TASK_ARGS: sizes)                        ~5 min per config
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k and
 # latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
@@ -183,7 +183,7 @@ if want quality; then
 fi
 
 want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$MODEL" --kv-cache-gib "$KV" \
-  --configs "${TASKS[@]}" --out "$OUT/tasks.json"
+  --configs "${TASKS[@]}" ${TASK_ARGS:-} --out "$OUT/tasks.json"
 
 $PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
 if [ ${#FAILED[@]} -gt 0 ]; then

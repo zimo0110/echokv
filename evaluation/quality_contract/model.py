@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from torch.utils.checkpoint import checkpoint
 
 # transformers imports the pip package `kernels`, which this repo's kernels/ would shadow.
 _path, _root = sys.path[:], Path(__file__).resolve().parents[2]
@@ -45,7 +46,11 @@ def _attention(module, query, key, value, mask, **kw):
         # HF gives a custom attention no mask, and sdpa's is_causal is aligned to the top left.
         last = torch.arange(nk - nq, nk, device=query.device)[:, None]
         mask = (torch.arange(nk, device=query.device)[None] <= last)[None, None]
-    return ALL_ATTENTION_FUNCTIONS["sdpa"](module, query, key, value, mask, **kw)
+    sdpa = ALL_ATTENTION_FUNCTIONS["sdpa"]
+    if torch.is_grad_enabled() and key.requires_grad:
+        # sdpa repeats K and V once per query head; rebuild that in the backward pass instead of storing it.
+        return checkpoint(sdpa, module, query, key, value, mask, use_reentrant=False, **kw)
+    return sdpa(module, query, key, value, mask, **kw)
 
 
 ALL_ATTENTION_FUNCTIONS.register("echo", _attention)
@@ -57,6 +62,10 @@ def device():
 
 def free():
     {"cuda": torch.cuda.empty_cache, "mps": getattr(torch.mps, "empty_cache", None)}.get(device(), lambda: None)()
+
+
+def peak_gb():
+    return torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else None
 
 
 def load(name):
@@ -74,27 +83,32 @@ def _wiki(split):
     return [x for x in text.split("\n = ") if len(x) > 200]
 
 
-def texts(workload, calibration=False):
+def texts(workload, calibration=False, disjoint=False):
+    """disjoint: calibration text never appears in test text (needed at long lengths, where a few
+    requests use up a whole split). Off by default because the archived 1,536-token runs shared it."""
     from datasets import load_dataset
 
+    cal = calibration and disjoint
     if workload == "wiki":
         return _wiki("validation" if calibration else "test")
     if workload == "math":
-        d = load_dataset("openai/gsm8k", "main", split="test")
+        d = load_dataset("openai/gsm8k", "main", split="train" if cal else "test")
         return [f"Question: {r['question']}\nAnswer: {r['answer']}\n\n" for r in d]
     if workload == "code":
-        d = load_dataset("google-research-datasets/mbpp", "full", split="test")
+        d = load_dataset("google-research-datasets/mbpp", "full", split="train+validation" if cal else "test")
         return [f"# {r['text']}\n{r['code']}\n{chr(10).join(r['test_list'])}\n\n" for r in d]
     d = load_dataset("databricks/databricks-dolly-15k", split="train")
-    return [f"User: {r['instruction']}\n{r['context']}\nAssistant: {r['response']}\n\n" for r in d]
+    d = [f"User: {r['instruction']}\n{r['context']}\nAssistant: {r['response']}\n\n" for r in d]
+    return d[int(cal) :: 2] if disjoint else d
 
 
 def prefix_ids(tok):
     return [tok.bos_token_id] if tok.bos_token_id is not None and tok("a").input_ids[0] == tok.bos_token_id else []
 
 
-def passages(tok, workload, n, length, seed, calibration=False):
-    pool, pre, out, buf = texts(workload, calibration), prefix_ids(tok), [], []
+def passages(tok, workload, n, length, seed, calibration=False, disjoint=False, partial=False):
+    """partial: return fewer than n when the text runs out."""
+    pool, pre, out, buf = texts(workload, calibration, disjoint), prefix_ids(tok), [], []
     random.Random(seed).shuffle(pool)
     for text in pool:
         buf += tok(text, add_special_tokens=False).input_ids
@@ -103,6 +117,8 @@ def passages(tok, workload, n, length, seed, calibration=False):
             buf = []
         if len(out) == n:
             return torch.tensor(out)
+    if partial and out:
+        return torch.tensor(out)
     raise ValueError(f"not enough {workload} text")
 
 
@@ -128,6 +144,28 @@ def needle(tok, i, prefill):
     ids += filler[last:room] + tail
     assert len(ids) == prefill
     return torch.tensor([ids + enc(f" {code[asked]}.")])
+
+
+def lookup(tok, i, prefill):
+    """A long list of records with random 32-character values; the prompt ends by asking for one."""
+    rng, pre = random.Random(5000 + i), prefix_ids(tok)
+    enc = lambda s: tok(s, add_special_tokens=False).input_ids  # noqa: E731
+    names = rng.sample(range(10000, 100000), prefill // 16)
+    lines = [(n, "%032x" % rng.getrandbits(128)) for n in names]
+    head = enc("Each record below has an id and a value.\n")
+    tail = lambda n: enc(f"\nQuestion: What is the value of record {n}?\nAnswer: The value of record {n} is")  # noqa: E731
+    room, body, kept = prefill - len(pre) - len(head) - len(tail(names[0])), [], []
+    for n, v in lines:
+        ids = enc(f"Record {n}: {v}\n")
+        if len(body) + len(ids) > room:
+            break
+        body += ids
+        kept.append((n, v))
+    asked, value = kept[rng.randrange(len(kept))]
+    pad = enc("\n") * (room - len(body) + len(tail(names[0])) - len(tail(asked)))
+    ids = pre + head + body + pad + tail(asked)
+    assert len(ids) == prefill
+    return torch.tensor([ids + enc(f" {value}")])
 
 
 @torch.no_grad()
@@ -163,7 +201,8 @@ def _score_grad(model, h, chunk=256):
 class Request:
     """One request: a full-precision prefix cache, demoted by blocks, then a continuation."""
 
-    def __init__(self, model, ids, prefill, block):
+    def __init__(self, model, ids, prefill, block, keep_tiers=True):
+        """keep_tiers=False quantises on demand: slower, but one spare copy of the cache instead of three."""
         self.model, self.ids, self.prefill, self.block = model, ids, prefill, block
         self.layers, self.blocks = model.config.num_hidden_layers, prefill // block
         self.local = np.zeros((self.layers, 2, self.blocks))  # E: local output-error energy at g=1
@@ -178,7 +217,11 @@ class Request:
         self.kv = [(y.keys, y.values) for y in cache.layers]
         with torch.no_grad():
             self.reference = self.decode(self.kv)
-            self.tiers = {b: [(quant_k(k, b), quant_v(v, b)) for k, v in self.kv] for b in (8, 4, 2)}
+            self.tiers = [self._quantized(layer) for layer in range(self.layers)] if keep_tiers else None
+
+    def _quantized(self, layer):
+        k, v = self.kv[layer]
+        return [(quant_k(k, b), quant_v(v, b)) for b in (8, 4, 2)]
 
     def _score(self, layer, module, q, k, v):
         P, rep = self.prefill, q.shape[1] // k.shape[1]
@@ -212,14 +255,22 @@ class Request:
         return self.model.model(self.ids[:, self.prefill :].to(device()), past_key_values=cache, use_cache=True).last_hidden_state
 
     @torch.no_grad()
-    def damage(self, bits):
-        """Measured output KL with bits[layer, block] in {2, 4, 8}."""
+    def exact(self, h):
+        """True if greedy decoding would reproduce the whole continuation after its first token."""
+        want = self.ids[0, self.prefill + 1 :].to(h.device)
+        return bool((self.model.lm_head(h[0, :-1]).argmax(-1) == want).all())
+
+    @torch.no_grad()
+    def damage(self, bits, exact=False):
+        """Measured output KL with bits[layer, block] in {2, 4, 8}; with exact=True, (KL, exact match)."""
         kv = []
         for layer in range(self.layers):
             m = torch.tensor(np.asarray(bits[layer]), device=device()).repeat_interleave(self.block)[None, None, :, None]
-            t8, t4, t2 = (self.tiers[b][layer] for b in (8, 4, 2))
+            t8, t4, t2 = self.tiers[layer] if self.tiers else self._quantized(layer)
             kv.append(tuple(torch.where(m == 2, c, torch.where(m == 4, b, a)) for a, b, c in zip(t8, t4, t2)))
-        return float(output_kl(self.model, self.reference, self.decode(kv))[0])
+        h = self.decode(kv)
+        kl = float(output_kl(self.model, self.reference, h)[0])
+        return (kl, self.exact(h)) if exact else kl
 
     def fisher(self, samples=3):
         """C[layer, side, block]: KL ~ sum C * g(bits), from the continuation's gradients."""

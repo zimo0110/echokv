@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from evaluation.quality_contract.contract import (
-    OnlinePrice, admissible, assign_tiers, conformal_index, g, int4_anchor, uniform_band,
+    OnlinePrice, admissible, assign_tiers, conformal_index, distance_map, fit_budget, g, int4_anchor, map_at, uniform_band,
 )
 
 
@@ -50,3 +50,23 @@ def test_online_bound_holds_for_any_sequence(env):
         bad += x
         p.update(x)
     assert bad / T <= p.bound(0.0, T)
+
+
+def test_distance_map_carries_over_to_other_lengths():
+    # sensitivity = 100 in block 0, then 1/distance from the end
+    C = lambda n: np.r_[100.0, 1 / (n - np.arange(1.0, n))]  # noqa: E731
+    dmap = distance_map(np.stack([C(128)[None], C(128)[None]]))
+    for n in (24, 128, 512):
+        got, want = map_at(dmap, n)[0], C(n)
+        near = np.r_[True, n - np.arange(1, n) < 64]  # beyond the calibrated distance the map stays flat
+        assert got.shape == (n,) and got[0] == 100
+        assert np.abs(np.log(got[near] / want[near])).max() < 0.45
+
+
+@pytest.mark.parametrize("budget", [3.5, 4, 6])
+def test_fit_budget_fills_the_pool_and_beats_the_uniform_choice(budget):
+    d = np.exp(np.random.default_rng(1).normal(-8, 4, (32, 128)))
+    t = fit_budget(d, budget)
+    assert budget - 0.01 < t.mean() <= budget
+    if budget >= 4:
+        assert (d * g(t)).sum() < (d * g(4)).sum()

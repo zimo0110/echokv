@@ -1,4 +1,4 @@
-"""Fused prefill attention over a TieredKVCache: Triton kernel vs PyTorch reference."""
+"""Prefill attention over a TieredKVCache: dequantize kernel and dense path vs PyTorch reference."""
 
 import pytest
 import torch
@@ -27,77 +27,43 @@ def make_batch(case, gqa, seed):
 
 
 @pytest.mark.parametrize("case", CASES)
-@pytest.mark.parametrize("gqa", [1, 4, 7])
-def test_prefill_kernel_matches_reference(case, gqa):
-    if not TRITON_OK:
-        pytest.skip("needs CUDA or TRITON_INTERPRET=1")
-    store, table, prefill, req_of, query = make_batch(case, gqa, seed=gqa)
-    d = query.shape[-1]
-    ref = torch.zeros_like(query)
-    pf.prefill_attention_torch(store, query, ref, prefill, table, d**-0.5, req_of=req_of)
-    got = torch.zeros_like(query)
-    pf._prefill_triton(store, query, got, pf.build_tiles(prefill, req_of, gqa, DEVICE), table, d**-0.5)
-    torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3)  # fp16 dot operands
-
-
-def test_tiles_cover_every_query_row():
-    prefill = [(0, 70, 70, 0), (70, 110, 200, 0), (110, 111, 33, 0)]
-    for gqa in (1, 4, 7):
-        tiles = pf.build_tiles(prefill, [0, 1, 2], gqa, "cpu")
-        covered = sorted(r for q0, n, *_ in tiles.tolist() for r in range(q0, q0 + n))
-        assert covered == list(range(111))
-        assert all(n <= pf.block_m(gqa) for _, n, *_ in tiles.tolist())
-        # Each tile's first query position is ctx - chunk + offset within the chunk.
-        assert tiles[0].tolist()[2] == 0 and any(t[2] == 160 for t in tiles.tolist())
-
-
-@pytest.mark.parametrize("case", CASES)
 def test_dequant_dense_matches_gather(case):
     if not TRITON_OK:
         pytest.skip("needs CUDA or TRITON_INTERPRET=1")
     store, table, prefill, req_of, _ = make_batch(case, 1, seed=3)
     bs = store.layout.block_size
-    starts, g = [], 0
-    for _, _, ctx, _ in prefill:
-        starts.append(g)
-        g += ctx
-    prefill = [(qs, qe, ctx, s) for (qs, qe, ctx, _), s in zip(prefill, starts)]
-    work = pf.build_dequant_work(prefill, req_of, bs, DEVICE)
-    k, v = pf.dequant_dense(store, work, g, table, torch.float32)
-    for (_, _, ctx, s), r in zip(prefill, req_of):
+    k, v = pf.dequant_dense(store, pf.DensePrefill(prefill, req_of, bs, DEVICE), table, torch.float32)
+    s = 0
+    for (_, _, ctx, _), r in zip(prefill, req_of):
         pos = torch.arange(ctx, device=DEVICE)
         kr, vr = store.gather(table[r].long()[pos // bs], pos % bs)
         torch.testing.assert_close(k[s : s + ctx], kr, rtol=0, atol=0)
         torch.testing.assert_close(v[s : s + ctx], vr, rtol=0, atol=0)
+        s += ctx
 
 
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("gqa", [1, 4])
-@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_dense_prefill_matches_reference(case, gqa, dtype):
+@pytest.mark.parametrize("dtype,gap,passes", [(torch.float32, False, 2), (torch.bfloat16, False, 1), (torch.float32, True, 1)])
+def test_dense_prefill_matches_reference(case, gqa, dtype, gap, passes, monkeypatch):
     """Dequantize + varlen attention: flash-attention for bf16 on CUDA, SDPA otherwise."""
     if not TRITON_OK:
         pytest.skip("needs CUDA or TRITON_INTERPRET=1")
     store, table, prefill, req_of, query = make_batch(case, gqa, seed=4)
     query = query.to(dtype)
     d = query.shape[-1]
-    starts, g = [], 0
-    for _, _, ctx, _ in prefill:
-        starts.append(g)
-        g += ctx
-    prefill = [(qs, qe, ctx, s) for (qs, qe, ctx, _), s in zip(prefill, starts)]
-    nqs = [qe - qs for qs, qe, _, _ in prefill]
-    ctxs = [ctx for _, _, ctx, _ in prefill]
-    dense = (
-        pf.build_dequant_work(prefill, req_of, store.layout.block_size, DEVICE), g,
-        torch.cat([torch.arange(qs, qe) for qs, qe, _, _ in prefill]).to(DEVICE),
-        torch.tensor([0] + list(__import__("itertools").accumulate(nqs)), dtype=torch.int32, device=DEVICE),
-        torch.tensor([0] + list(__import__("itertools").accumulate(ctxs)), dtype=torch.int32, device=DEVICE),
-        max(nqs), max(ctxs),
-    )
+    if gap:  # a decode row between two prefill chunks: the query rows are not one slice
+        prefill = [(qs + (i > 0), qe + (i > 0), ctx, 0) for i, (qs, qe, ctx, _) in enumerate(prefill)]
+        query = torch.cat([query, query[:1]])
+    dense = pf.DensePrefill(prefill, req_of, store.layout.block_size, DEVICE)
+    assert (dense.rows is None) == (not gap or len(prefill) == 1)
     ref = torch.zeros_like(query)
     pf.prefill_attention_torch(store, query, ref, prefill, table, d**-0.5, req_of=req_of)
     got = torch.zeros_like(query)
-    pf.prefill_attention_dense(store, query, got, prefill, table, d**-0.5, dense)
-    tol = 1e-5 if dtype == torch.float32 else 3e-2  # bf16 inputs (flash-attention on CUDA)
+    monkeypatch.setattr(pf, "MAX_DENSE_TOKENS", 220 if passes > 1 else 65536)
+    dense = pf.dense_passes(prefill, req_of, store.layout.block_size, DEVICE)
+    assert (len(dense) > 1) == (passes > 1 and len(prefill) > 1)
+    pf.prefill_attention(store, query, got, prefill, req_of, table, d**-0.5, dense=dense)
+    # bf16 inputs (flash-attention on CUDA); the interpreter truncates to bf16 instead of rounding.
+    tol = 1e-5 if dtype == torch.float32 else (3e-2 if DEVICE == "cuda" else 5e-2)
     torch.testing.assert_close(got.float(), ref.float(), rtol=tol, atol=tol)

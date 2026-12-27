@@ -193,3 +193,47 @@ def host_lens_and_slots(cm, block_size: int) -> tuple[torch.Tensor, torch.Tensor
     slots = np.full(cm.num_actual_tokens, -1, dtype=np.int64)
     slots[:total] = table[rows, pos // block_size].astype(np.int64) * block_size + pos % block_size
     return torch.from_numpy(seq_np), torch.from_numpy(slots)
+
+
+# Prompt chunks up to this long go through the decode kernel, one entry per
+# token. The prefill path would first dequantize the whole context for them.
+TAIL_CHUNK = 16
+# ... as long as a step has no more decode entries than this: the kernel's
+# split buffer grows with them (0.5 MB each at 8B), outside vLLM's memory budget.
+MAX_TAIL_ENTRIES = 512
+
+
+def split_batch(qsl: np.ndarray, lens: np.ndarray, num_tokens: int):
+    """Which kernel serves each request of a step.
+
+    ``qsl`` holds the requests' first token rows (plus the end), ``lens``
+    their context lengths including this step. Returns the decode kernel's
+    entries ``(query rows, request indices, context lengths)``, the longer
+    prompt chunks ``(q_start, q_end, ctx, gather_start)`` and their requests.
+    """
+    qlen = np.diff(qsl)
+    live = (qlen > 0) & (lens > 0)
+    if (qlen <= 1).all():
+        # Decode-only (as CUDA graphs replay it): one decode entry per request,
+        # padding requests included with length 0.
+        d_idx = np.arange(qlen.size)
+    else:
+        d_idx = np.flatnonzero(live & (qlen == 1))
+    d_lens = np.where(qlen[d_idx] == 1, lens[d_idx], 0)
+    d_rows = np.minimum(qsl[:-1][d_idx], max(num_tokens - 1, 0))
+    short = live & (qlen > 1) & (qlen <= TAIL_CHUNK)
+    if d_idx.size + qlen[short].sum() > MAX_TAIL_ENTRIES:
+        short[:] = False
+    tails = np.flatnonzero(short)
+    if tails.size:  # token i of a chunk sees the context up to itself
+        nt = qlen[tails]
+        i = np.concatenate([np.arange(x) for x in nt])
+        d_idx = np.concatenate([d_idx, np.repeat(tails, nt)])
+        d_rows = np.concatenate([d_rows, np.repeat(qsl[:-1][tails], nt) + i])
+        d_lens = np.concatenate([d_lens, np.repeat(lens[tails] - nt, nt) + i + 1])
+    chunks = np.flatnonzero(live & (qlen > 1) & ~short).tolist()
+    prefill, g = [], 0
+    for r in chunks:
+        prefill.append((int(qsl[r]), int(qsl[r + 1]), int(lens[r]), g))
+        g += int(lens[r])
+    return (d_rows, d_idx, d_lens), prefill, chunks

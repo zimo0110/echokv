@@ -17,6 +17,7 @@ class ControllerParams:
     init_bits: int = 8
     fixed_bits: int | None = None
     frozen: bool = False
+    max_bits: int = 8  # highest tier the memory budget can hold in every block
 
 
 @dataclass
@@ -25,7 +26,8 @@ class LayerController:
 
     Each canary fire updates ``ema[b]`` for every tier, then (unless frozen
     or pinned) picks the lowest tier whose EMA is below τ, falling back to
-    the highest tier. The rule is re-evaluated on every fire, so a layer can
+    ``max_bits``: opening blocks above what the budget sustains would only
+    push other live blocks down to INT2. The rule is re-evaluated on every fire, so a layer can
     move up or down.
 
     With ``tau_scaling="sqrt"``, ``τ(L) = τ0 · sqrt(max(L, L0) / L0)``: the
@@ -57,8 +59,8 @@ class LayerController:
         if self.params.frozen or self.params.fixed_bits is not None:
             return
         tau = self.tau(ctx_len)
-        new = max(SUPPORTED_BITS)
-        for b in sorted(SUPPORTED_BITS):
+        new = self.params.max_bits
+        for b in sorted(b for b in SUPPORTED_BITS if b <= new):
             e = self.ema[b]
             if e is not None and e < tau:
                 new = b

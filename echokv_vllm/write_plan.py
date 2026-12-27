@@ -258,6 +258,7 @@ class SharedState:
     def commit(self, plan: WritePlan) -> None:
         """Record the step's writes in the host bookkeeping (after every layer prepared)."""
         t = plan.touched_np
+        self.fill_h[plan.open_np] = 0  # reused blocks start over
         if t.size:
             self.fill_h[t] = np.maximum(self.fill_h[t], plan.touched_fill)
             self.last_h[t] = plan.step
@@ -291,7 +292,7 @@ def stage_plan(plan: WritePlan, device, opened=None) -> tuple[WriteMeta, tuple]:
     """
     t, f, w = plan.n_rows, plan.n_fin, 3 + plan.k_group
     parts = [
-        np.array([f]), plan.tok_slot, plan.tok_res, plan.tok_sealed, plan.tok_kref, plan.fin,
+        np.array([f, 0]), plan.tok_slot, plan.tok_res, plan.tok_sealed, plan.tok_kref, plan.fin,
         plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value,
     ]
     if opened is not None:
@@ -303,9 +304,9 @@ def stage_plan(plan: WritePlan, device, opened=None) -> tuple[WriteMeta, tuple]:
         views.append(dev[o : o + a.size])
         o += a.size
     meta = WriteMeta(
-        tok=dev[1 : 1 + 4 * t].view(4, t),
+        tok=dev[2 : 2 + 4 * t].view(4, t),
         fin=views[5].view(f, w),
-        fin_count=views[0],
+        fin_count=dev[:1],
         n_rows=t,
         n_fin=f,
     )

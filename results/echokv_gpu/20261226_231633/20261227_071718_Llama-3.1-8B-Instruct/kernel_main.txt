@@ -1,0 +1,8 @@
+kernels from /root/echokv/.baseline/echokv_vllm/kernels/decode.py
+
+main on NVIDIA H100 80GB HBM3: us per call (KV bytes read per us)
+     shape         flash_bf16               int8               int4               int2
+   64x1024     107.1 ( 2507K)     240.8 (  627K)     238.4 (  352K)     223.4 (  225K)
+   16x8192     185.4 ( 2896K)     468.1 (  645K)     454.9 (  369K)     434.3 (  232K)
+   32x8192     369.6 ( 2905K)     939.3 (  643K)     890.6 (  377K)     848.8 (  237K)
+   4x32768     188.6 ( 2847K)     472.1 (  640K)     465.3 (  361K)     446.1 (  226K)

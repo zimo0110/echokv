@@ -1,0 +1,12 @@
+== stock: starting server (log results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/serve_8k_runs/stock.server.log)
+   concurrency 16 ...
+== echokv-int4: starting server (log results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-int4.server.log)
+   concurrency 16 ...
+== echokv-live-mem6: starting server (log results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-live-mem6.server.log)
+   concurrency 16 ...
+
+unsloth/Llama-3.1-8B-Instruct: 8192 in / 256 out, KV 8.0 GiB
+config           conc out tok/s  TTFT p50  TTFT p99  TPOT p50  TPOT p99   E2E p50  (ms)
+stock              16       463      4794      7843        12        14      7877
+echokv-int4        16       614      1316      3577        21        24      6638
+echokv-live-mem6   16       615      1306      3554        21        25      6616

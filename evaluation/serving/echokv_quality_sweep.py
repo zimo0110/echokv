@@ -10,7 +10,8 @@ prompt NLL on WikiText-103 test passages, against stock vLLM:
                the controller still running
 
 Reported per config: ΔNLL vs stock, average bits of the K/V tokens stored
-during scoring, and the tier vector at the end.
+during scoring, and the tier vector at the end. The JSON also holds each
+layer's canary KL per tier and its demoted blocks (docs/IMPROVING_THE_CONTROLLER.md).
 
     python evaluation/serving/echokv_quality_sweep.py \
         --model unsloth/Llama-3.2-1B-Instruct --taus 0.005 0.01 0.02 0.05
@@ -36,11 +37,14 @@ WARMUP_PROMPTS = [
 ]
 
 
-def load_passages(n: int, tokens: int, tokenizer) -> list[list[int]]:
+def load_passages(n: int, tokens: int, tokenizer, join: bool = False) -> list[list[int]]:
     from datasets import load_dataset
 
     ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="test")
     articles = "".join(ds["text"]).split("\n = ")
+    if join:  # few articles are this long: cut passages from all of them back to back
+        ids = tokenizer("\n = ".join(articles)).input_ids
+        return [ids[i * tokens : (i + 1) * tokens] for i in range(min(n, len(ids) // tokens))]
     out = []
     for a in articles:
         ids = tokenizer(a).input_ids
@@ -81,7 +85,7 @@ def child(args) -> None:
         if args.warmup_tokens:
             llm.generate(WARMUP_PROMPTS, SamplingParams(temperature=0.0, max_tokens=args.warmup_tokens))
         llm.apply_model(control.reset_counters)
-    passages = load_passages(args.passages, args.passage_tokens, llm.get_tokenizer())
+    passages = load_passages(args.passages, args.passage_tokens, llm.get_tokenizer(), args.join_articles)
     outs = llm.generate(
         [{"prompt_token_ids": p} for p in passages],
         SamplingParams(max_tokens=1, prompt_logprobs=0),
@@ -92,6 +96,10 @@ def child(args) -> None:
         st = llm.apply_model(control.get_state)[0]
         result["avg_stored_bits"] = st["avg_stored_bits"]
         result["tier_vector"] = st["tier_vector"]
+        # Per layer: the KL the controller saw at each tier ("ema"), and the blocks memory
+        # pressure pushed to INT2 ("demoted_blocks") or opened too low ("downgraded_blocks").
+        keep = ("layer", "bits", "ema", "fires", "transitions", "demoted_blocks", "downgraded_blocks")
+        result["layers"] = [{k: e[k] for k in keep if k in e} for e in st["layers"]]
     with open(args.child_out, "w") as f:
         json.dump(result, f)
 
@@ -134,6 +142,8 @@ def main() -> None:
     p.add_argument("--kv-cache-mib", type=int, default=512)
     p.add_argument("--passages", type=int, default=8)
     p.add_argument("--passage-tokens", type=int, default=768)
+    p.add_argument("--join-articles", action="store_true",
+                   help="cut passages from consecutive articles (needed past ~4K tokens)")
     p.add_argument("--warmup-tokens", type=int, default=128)
     p.add_argument("--static", type=int, nargs="*", default=[8, 4, 2])
     p.add_argument("--taus", type=float, nargs="*", default=[0.005, 0.01, 0.02, 0.05])

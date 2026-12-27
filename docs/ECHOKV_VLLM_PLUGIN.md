@@ -71,8 +71,13 @@ Two findings drove this:
 Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
 
 ```
-[ header | V scale/min [bs,H,D/32] | K scale/min [bs/32,H,D] | k_c data chunks ]
+[ header | V stats [H,bs,2,D/32] | K scale, K min [bs/32,H,D] | k_c data chunks ]
 ```
+
+* A chunk is `[K or V, head, token, code bytes]`, so everything one head's
+  attention program reads is contiguous.
+* Codes `2j` and `2j+1` of each 32-bit word sit 16 bits apart: one shift and
+  one mask turn a word into two 16-bit values (`quant.pack`).
 
 * A chunk holds one block's K+V codes at INT2, and `k_c = mem_bits/2`.
 * An INT2 block lives in its own chunk 0. INT4 takes 1 extra chunk and
@@ -117,7 +122,18 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
   residual.
   * **Batch-invariant:** fixed split boundaries per sequence, so a
     request's output doesn't depend on its batch neighbours.
-* **Prefill chunks:** a PyTorch gather, dequantize and SDPA.
+  * **No dequantization:** with `x = 1 + code / 2^bits` (an fp16 built by
+    bit operations), `q·K = (q·scale·2^bits)·x + Σ(q·min − q·scale·2^bits)`.
+    K scales go into the queries, V scales into the softmax weights, and the
+    rest is an offset per group, so each 64-token block costs two dot
+    products on its codes.
+  * **Launch config:** timed once at startup on a synthetic cache
+    (`kernels/tune.py`; `ECHOKV_AUTOTUNE=0` skips it).
+* **Prefill chunks:** one Triton kernel dequantizes the contexts into a
+  dense buffer (at most 64K tokens at a time), then flash-attention runs on
+  it. Chunks of 16 tokens or fewer go through the decode kernel, one entry
+  per token.
+* **CPU, or no Triton:** a PyTorch gather, dequantize and SDPA.
 
 ### Controller (`canary.py`, `controller.py`)
 
@@ -131,7 +147,8 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
   * Under TP, δ̂ is averaged across ranks, so every rank makes the same
     decision.
 * **Controller:** keeps an EMA of δ̂ per tier and picks the lowest tier
-  under τ.
+  under τ, never above what the memory budget sustains (`ECHOKV_MAX_BITS`):
+  INT8 blocks under a 4-bit budget would push live blocks down to INT2.
 
 ### CUDA graphs
 
@@ -249,9 +266,10 @@ bash scripts/echokv_gpu_validate.sh          # on a CUDA box: tests, quality swe
 
 The interpreter run puts every store write and decode in the tests
 through the Triton kernels and checks them against the PyTorch oracle.
-That verifies kernel logic without a GPU, but **the kernels have not yet
-been compiled or timed on a real GPU**. `scripts/echokv_gpu_validate.sh`
-does that.
+That verifies kernel logic without a GPU. `scripts/echokv_compile_check.py`
+(in `docker/triton-compile`) compiles them to H100 machine code offline.
+On an H100 the `fast-decode` kernels pass the same tests;
+`scripts/echokv_lambda_h100.sh` runs them there with the benchmarks.
 
 macOS needs one vLLM 0.32 fix (`vllm_patches/0001-*.patch`, CPU
 slot-mapping shim argument names).
@@ -267,9 +285,7 @@ slot-mapping shim argument names).
 * **The memory budget is per layer.** A sensitive layer cannot borrow
   chunks from an insensitive one, because pools live inside each layer's
   pages.
-* **Prefill attention is PyTorch** (gather, dequantize, SDPA). A fused
-  Triton prefill kernel is the next performance step after measuring on
-  GPU.
-* **Unsupported:** sliding window, ALiBi, soft-cap, sinks, MLA,
+* **Unsupported:** speculative decoding, KV transfer and offloading, models
+  with several KV cache groups (all refused at startup), sliding window, ALiBi, soft-cap, sinks, MLA,
   encoder-decoder. Head size must be divisible by 32 (powers of two for
   the Triton path).

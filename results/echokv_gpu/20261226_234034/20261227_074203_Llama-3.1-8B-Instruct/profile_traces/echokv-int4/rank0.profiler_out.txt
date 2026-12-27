@@ -1,0 +1,107 @@
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                               aten::mm        37.59%        1.027s        37.91%        1.035s       1.341ms        1.305s        46.76%        1.307s       1.693ms           772  
+                 execute_context_0(0)_generation_64(64)         0.00%       0.000us         0.00%       0.000us       0.000us        1.215s        43.53%        1.215s       9.879ms           123  
+         nvjet_sm90_tst_192x192_64x4_2x1_v_bz_coopB_TNN         0.00%       0.000us         0.00%       0.000us       0.000us     617.223ms        22.11%     617.223ms       3.215ms           192  
+                                         _decode_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     435.727ms        15.61%     435.727ms     103.942us          4192  
+            execute_context_17(16352)_generation_32(32)         0.00%       0.000us         0.00%       0.000us       0.000us     415.284ms        14.88%     415.284ms     415.284ms             1  
+              execute_context_16(16383)_generation_1(1)         0.00%       0.000us         0.00%       0.000us       0.000us     381.017ms        13.65%     381.017ms     381.017ms             1  
+            execute_context_17(16368)_generation_16(16)         0.00%       0.000us         0.00%       0.000us       0.000us     375.938ms        13.47%     375.938ms     375.938ms             1  
+            execute_context_16(15409)_generation_48(48)         0.00%       0.000us         0.00%       0.000us       0.000us     357.709ms        12.81%     357.709ms     357.709ms             1  
+         nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     334.150ms        11.97%     334.150ms       1.740ms           192  
+                nvjet_sm90_tst_224x64_64x5_2x1_v_bz_TNN         0.00%       0.000us         0.00%       0.000us       0.000us     326.142ms        11.68%     326.142ms      82.193us          3968  
+         nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     173.156ms         6.20%     173.156ms      43.638us          3968  
+         nvjet_sm90_tst_256x160_64x4_2x1_v_bz_coopA_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     154.300ms         5.53%     154.300ms       4.822ms            32  
+         nvjet_sm90_tst_256x160_64x4_1x2_h_bz_coopA_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     132.608ms         4.75%     132.608ms       1.381ms            96  
+                nvjet_sm90_tst_48x64_64x15_2x1_v_bz_TNN         0.00%       0.000us         0.00%       0.000us       0.000us      81.758ms         2.93%      81.758ms      20.604us          3968  
+                                    echokv.prefill_attn         0.00%       0.000us         0.00%       0.000us       0.000us      72.610ms         2.60%      72.610ms     453.810us           160  
+                      triton_poi_fused_mul_silu_slice_1         0.00%       0.000us         0.00%       0.000us       0.000us      67.269ms         2.41%      67.269ms      15.925us          4224  
+                nvjet_sm90_tst_64x32_64x16_1x2_h_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us      67.192ms         2.41%      67.192ms      16.933us          3968  
+                execute_context_1(1024)_generation_0(0)         0.00%       0.000us         0.00%       0.000us       0.000us      59.695ms         2.14%      59.695ms      59.695ms             1  
+                      triton_poi_fused_mul_silu_slice_1         0.05%       1.407ms         0.08%       2.178ms      13.611us      57.617ms         2.06%      57.617ms     360.109us           160  
+                                       _vllm_fa3_C::fwd         0.26%       7.037ms         0.47%      12.814ms      80.085us      50.244ms         1.80%      50.244ms     314.026us           160  
+void cutlass::device_kernel<flash::enable_sm90_or_la...         0.00%       0.000us         0.00%       0.000us       0.000us      49.744ms         1.78%      49.744ms     310.901us           160  
+                                   _write_tokens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      46.694ms         1.67%      46.694ms      11.054us          4224  
+          nvjet_sm90_tst_512x64_64x2_2x1_v_bz_coopB_TNN         0.00%       0.000us         0.00%       0.000us       0.000us      46.506ms         1.67%      46.506ms     372.052us           125  
+                          vllm::unified_kv_cache_update         0.16%       4.280ms         2.09%      56.959ms     355.996us      41.103ms         1.47%      41.103ms     256.894us           160  
+                  triton_red_fused_fused_add_rms_norm_2         0.00%       0.000us         0.00%       0.000us       0.000us      39.174ms         1.40%      39.174ms       9.274us          4224  
+                                          _merge_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      37.650ms         1.35%      37.650ms       8.981us          4192  
+                                    echokv.write.tokens         0.00%       0.000us         0.00%       0.000us       0.000us      30.839ms         1.10%      30.839ms     192.746us           160  
+                  triton_red_fused_fused_add_rms_norm_2         0.06%       1.760ms         0.09%       2.502ms      15.639us      27.442ms         0.98%      27.442ms     171.512us           160  
+                  triton_red_fused_fused_add_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us      25.972ms         0.93%      25.972ms       6.149us          4224  
+                                     triton_poi_fused_3         0.00%       0.000us         0.00%       0.000us       0.000us      22.583ms         0.81%      22.583ms       5.519us          4092  
+                                     _finalize_k_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      21.601ms         0.77%      21.601ms       5.114us          4224  
+void at::native::(anonymous namespace)::indexSelectS...         0.00%       0.000us         0.00%       0.000us       0.000us      16.755ms         0.60%      16.755ms       4.123us          4064  
+                  triton_red_fused_fused_add_rms_norm_0         0.10%       2.834ms         0.14%       3.730ms      23.310us      16.159ms         0.58%      16.159ms     100.992us           160  
+         nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT         0.00%       0.000us         0.00%       0.000us       0.000us      15.383ms         0.55%      15.383ms     160.243us            96  
+                                           echokv.build         0.00%       0.000us         0.00%       0.000us       0.000us      15.184ms         0.54%      15.184ms     115.030us           132  
+                                     triton_poi_fused_3         0.05%       1.496ms         0.08%       2.300ms      14.838us      14.710ms         0.53%      14.710ms      94.904us           155  
+                                            aten::copy_         0.28%       7.755ms         1.29%      35.122ms      29.123us      14.096ms         0.50%      14.096ms      11.688us          1206  
+                    vllm::unified_attention_with_output         0.51%      13.997ms         3.54%      96.655ms     604.096us      14.000ms         0.50%      76.154ms     475.964us           160  
+                 execute_context_0(0)_generation_32(32)         0.00%       0.000us         0.00%       0.000us       0.000us      12.626ms         0.45%      12.626ms      12.626ms             1  
+                         Memcpy DtoD (Device -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      11.971ms         0.43%      11.971ms      69.600us           172  
+                                echokv.write.k_finalize         0.00%       0.000us         0.00%       0.000us       0.000us      10.264ms         0.37%      10.264ms      64.147us           160  
+                                     triton_poi_fused_4         0.00%       0.000us         0.00%       0.000us       0.000us      10.132ms         0.36%      10.132ms       2.476us          4092  
+void cublasLt::splitKreduce_kernel<32, 16, int, floa...         0.00%       0.000us         0.00%       0.000us       0.000us       9.999ms         0.36%       9.999ms       2.441us          4096  
+                 execute_context_0(0)_generation_63(63)         0.00%       0.000us         0.00%       0.000us       0.000us       9.865ms         0.35%       9.865ms       9.865ms             1  
+                 execute_context_0(0)_generation_16(16)         0.00%       0.000us         0.00%       0.000us       0.000us       9.592ms         0.34%       9.592ms       9.592ms             1  
+                                  _gumbel_sample_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       9.425ms         0.34%       9.425ms      71.405us           132  
+                                     echokv.decode_attn         0.00%       0.000us         0.00%       0.000us       0.000us       9.243ms         0.33%       9.243ms      72.207us           128  
+                 execute_context_0(0)_generation_48(48)         0.00%       0.000us         0.00%       0.000us       0.000us       9.106ms         0.33%       9.106ms       9.106ms             1  
+                                          echokv.canary         0.00%       0.000us         0.00%       0.000us       0.000us       5.408ms         0.19%       5.408ms       2.704ms             2  
+                                        _dequant_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       4.949ms         0.18%       4.949ms      30.933us           160  
+                                     triton_poi_fused_4         0.04%       1.041ms         0.06%       1.718ms      11.084us       4.069ms         0.15%       4.069ms      26.249us           155  
+                                  cudaStreamIsCapturing         0.05%       1.355ms         0.05%       1.355ms       0.646us       2.909ms         0.10%       2.909ms       1.387us          2097  
+                                       cuLaunchKernelEx         0.58%      15.780ms         0.58%      15.780ms       6.407us       2.714ms         0.10%       2.714ms       1.102us          2463  
+                nvjet_sm90_tst_256x48_64x5_4x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       2.645ms         0.09%       2.645ms      82.671us            32  
+               nvjet_sm90_tst_128x32_64x10_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       2.641ms         0.09%       2.641ms      82.530us            32  
+                               cudaEventRecordWithFlags         0.07%       1.874ms         0.07%       1.874ms       1.972us       2.616ms         0.09%       2.616ms       2.754us           950  
+               nvjet_sm90_tst_128x16_64x11_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       2.576ms         0.09%       2.576ms      80.509us            32  
+         nvjet_sm90_tst_192x128_64x5_1x2_h_bz_coopB_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       2.110ms         0.08%       2.110ms      65.951us            32  
+                                  Lazy Function Loading         0.02%     465.099us         0.02%     465.099us      66.443us       1.821ms         0.07%       1.821ms     260.139us             7  
+         nvjet_sm90_tst_64x48_64x15_2x1_v_bz_splitK_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       1.382ms         0.05%       1.382ms      43.201us            32  
+         nvjet_sm90_tst_64x32_64x16_2x1_v_bz_splitK_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       1.337ms         0.05%       1.337ms      41.795us            32  
+         nvjet_sm90_tst_64x16_64x16_2x1_v_bz_splitK_TNT         0.00%       0.000us         0.00%       0.000us       0.000us       1.325ms         0.05%       1.325ms      41.405us            32  
+                                 aten::_index_put_impl_         0.11%       2.968ms         0.20%       5.555ms      14.029us       1.115ms         0.04%       1.115ms       2.817us           396  
+                         Memcpy HtoD (Pinned -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us       1.058ms         0.04%       1.058ms       2.507us           422  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       1.036ms         0.04%       1.036ms       2.942us           352  
+         triton_red_fused__to_copy_embedding_rms_norm_0         0.00%       0.000us         0.00%       0.000us       0.000us       1.005ms         0.04%       1.005ms       7.610us           132  
+                                            aten::index         0.28%       7.723ms         0.47%      12.706ms      32.086us     829.861us         0.03%     829.861us       2.096us           396  
+                            _gather_block_tables_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     805.476us         0.03%     805.476us       6.102us           132  
+               _combine_sampled_and_draft_tokens_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     766.598us         0.03%     766.598us       5.808us           132  
+                   _get_num_sampled_and_rejected_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     763.333us         0.03%     763.333us       5.783us           132  
+                                     triton_poi_fused_1         0.00%       0.000us         0.00%       0.000us       0.000us     718.596us         0.03%     718.596us       5.444us           132  
+                                           aten::argmax         0.07%       1.979ms         0.10%       2.768ms      20.968us     694.886us         0.02%     694.886us       5.264us           132  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us     694.886us         0.02%     694.886us       5.264us           132  
+                nvjet_sm90_tst_64x48_64x15_4x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     689.697us         0.02%     689.697us      21.553us            32  
+                nvjet_sm90_tst_64x32_64x16_4x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     683.495us         0.02%     683.495us      21.359us            32  
+                nvjet_sm90_tst_64x16_64x16_4x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     668.932us         0.02%     668.932us      20.904us            32  
+                         Memcpy DtoH (Device -> Pinned)         0.00%       0.000us         0.00%       0.000us       0.000us     606.818us         0.02%     606.818us       2.299us           264  
+         triton_red_fused__to_copy_embedding_rms_norm_0         0.01%     169.631us         0.01%     260.032us      52.006us     594.052us         0.02%     594.052us     118.810us             5  
+                                        Memset (Device)         0.00%       0.000us         0.00%       0.000us       0.000us     540.610us         0.02%     540.610us       0.992us           545  
+                nvjet_sm90_tst_64x16_64x16_1x2_h_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     529.218us         0.02%     529.218us      16.538us            32  
+                nvjet_sm90_tst_64x24_64x16_1x2_h_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     527.938us         0.02%     527.938us      16.498us            32  
+        nvjet_sm90_tst_128x16_64x11_4x1_v_bz_splitK_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     500.355us         0.02%     500.355us      15.636us            32  
+void flash::prepare_varlen_num_blocks_kernel<1, fals...         0.00%       0.000us         0.00%       0.000us       0.000us     499.970us         0.02%     499.970us       3.125us           160  
+                                    _post_update_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     497.698us         0.02%     497.698us       3.770us           132  
+                                     triton_poi_fused_1         0.00%      85.520us         0.00%     124.780us      24.956us     460.994us         0.02%     460.994us      92.199us             5  
+                          _compute_slot_mappings_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     419.364us         0.02%     419.364us       3.177us           132  
+                                            aten::fill_         0.13%       3.502ms         0.28%       7.605ms      10.504us     410.561us         0.01%     411.489us       0.568us           724  
+          nvjet_sm90_tst_512x56_64x2_2x1_v_bz_coopA_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     369.058us         0.01%     369.058us     369.058us             1  
+          nvjet_sm90_tst_512x48_64x3_2x1_v_bz_coopA_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     367.970us         0.01%     367.970us     367.970us             1  
+                nvjet_sm90_tst_512x40_64x3_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     366.114us         0.01%     366.114us     366.114us             1  
+                nvjet_sm90_tst_512x32_64x3_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     363.010us         0.01%     363.010us     363.010us             1  
+                nvjet_sm90_tst_512x24_64x3_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     362.818us         0.01%     362.818us     362.818us             1  
+                nvjet_sm90_tst_512x16_64x3_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     359.042us         0.01%     359.042us     359.042us             1  
+                 nvjet_sm90_tst_384x8_64x4_2x1_v_bz_TNT         0.00%       0.000us         0.00%       0.000us       0.000us     352.898us         0.01%     352.898us     352.898us             1  
+                                     triton_poi_fused_2         0.00%       0.000us         0.00%       0.000us       0.000us     340.197us         0.01%     340.197us       2.577us           132  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     311.777us         0.01%     311.777us       2.362us           132  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     273.632us         0.01%     273.632us      17.102us            16  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     266.752us         0.01%     266.752us       1.010us           264  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     260.643us         0.01%     260.643us       1.975us           132  
+void at::native::vectorized_gather_kernel<16, long>(...         0.00%       0.000us         0.00%       0.000us       0.000us     253.985us         0.01%     253.985us       1.939us           131  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 2.731s
+Self CUDA time total: 2.791s
+

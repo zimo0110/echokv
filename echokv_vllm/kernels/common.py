@@ -1,16 +1,9 @@
-"""Triton helpers shared by the read kernels (decode, fused prefill, dequantize).
+"""Triton helpers for the read kernels (decode, dequantize).
 
-Reading a tile of TILE tokens from one block of the tiered store:
-
-* ``block_info`` reads the block's tier and residual mapping once per block.
-* ``load_kv_tile`` dequantizes K and V for TILE tokens of that block to fp32.
-
-``TILE`` must divide ``KG``, so a tile lies inside one K group. K's
-per-channel scale/min are then one ``[D]`` row per tile (not a TILE x D
-gather), and whether the tile is the block's open group (read from the
-full-precision residual) is a per-tile scalar, so only one of codes or
-residual is loaded. V's per-token stats are loaded as ``[TILE, D / VG]``
-and broadcast over each group of VG elements.
+Both read a *tile* at a time: ``TILE`` consecutive tokens of one block, for
+one KV head. The page layout (tiered_cache.py) keeps a head's codes contiguous
+within a chunk, so a tile is one block of 32-bit words per chunk it touches.
+The tier is a compile-time constant here; callers branch on it.
 """
 
 from __future__ import annotations
@@ -23,87 +16,118 @@ try:
 except ImportError:  # macOS, CPU-only installs
     HAS_TRITON = False
 
+FP16_ONES = 0x3C003C00  # two fp16 1.0s
+
 if HAS_TRITON:
 
     @triton.jit
-    def block_info(blk, h, tag_ptr, tag_s0, block_res_ptr, res_group_ptr,
-                   H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr):
-        bits = tl.load(tag_ptr + blk * tag_s0).to(tl.int32)
-        # Never-written block (tag 0; vLLM's warmup/profiling batches read
-        # these): address it as INT2 so every access stays inside its page.
+    def block_header(pages_ptr, PS, blk):
+        """A block's tier (never written -> 2, which stays inside its page) and extra chunk ids."""
+        hdr = (pages_ptr + blk * PS).to(tl.pointer_type(tl.int32))
+        bits = tl.load(hdr) & 255
         bits = tl.where(bits == 0, 2, bits)
-        offs_d = tl.arange(0, D)
-        rslot = tl.load(block_res_ptr + blk)
-        rgrp = tl.load(res_group_ptr + tl.maximum(rslot, 0))
-        return (
-            bits,
-            (2 * BS) // bits,  # tokens per chunk
-            (H * D * bits) // 8,  # bytes of K (or V) codes per token row
-            h * ((D * bits) // 8),  # this head's offset inside a side
-            (offs_d * bits) // 8,  # byte of each channel
-            (offs_d * bits) % 8,  # bit shift of each channel
-            (1 << bits) - 1,  # code mask
-            rslot,
-            rgrp,
-        )
+        return bits, tl.load(hdr + 1), tl.load(hdr + 2), tl.load(hdr + 3)
 
     @triton.jit
-    def load_kv_tile(
-        blk, t0, n_valid, h,
-        tpc, side_bytes, head_off, byte_d, shift_d, mask_val, rslot, rgrp,
-        table_ptr, table_s0,
-        data_ptr, data_s0, data_s1,
-        ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-        vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr,
-        res_ptr, res_s0, res_s1, res_s2,
-        D: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr, TILE: tl.constexpr,
-    ):
-        """K, V (fp32 ``[TILE, D]``) for tokens ``t0 .. t0 + TILE`` of block ``blk``.
+    def _chunk_base(PS, blk, id0, id1, id2, J: tl.constexpr, KC: tl.constexpr,
+                    O_DATA: tl.constexpr, CB: tl.constexpr):
+        """Byte offset (from the pages pointer) of chunk ``J`` of a block."""
+        if J == 0:
+            base = blk * PS + O_DATA
+        else:
+            cid = id0
+            if J == 2:
+                cid = id1
+            if J == 3:
+                cid = id2
+            base = (cid // KC).to(tl.int64) * PS + O_DATA + (cid % KC) * CB
+        return base
 
-        Tokens at offset >= ``n_valid`` are masked (returned as 0). Also
-        returns the in-block offsets and the validity mask.
+    @triton.jit
+    def tile_rows(PS, blk, id0, id1, id2, h, T0: tl.constexpr, TILE: tl.constexpr, BITS: tl.constexpr,
+                  D: tl.constexpr, BS: tl.constexpr, KC: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr):
+        """Byte offset ``[TILE]`` of each token's K codes for head ``h``; V codes are ``CB / 2`` later."""
+        TPC: tl.constexpr = (2 * BS) // BITS
+        t = T0 + tl.arange(0, TILE)
+        base = _chunk_base(PS, blk, id0, id1, id2, T0 // TPC, KC, O_DATA, CB)
+        rows = base + h * ((BS * D) // 4) + (t % TPC) * ((D * BITS) // 8)
+        for i in tl.static_range(1, (TILE + TPC - 1) // TPC):  # tiles longer than a chunk (INT8)
+            b_i = _chunk_base(PS, blk, id0, id1, id2, T0 // TPC + i, KC, O_DATA, CB)
+            r_i = b_i + h * ((BS * D) // 4) + (t % TPC) * ((D * BITS) // 8)
+            rows = tl.where(t >= T0 + i * TPC, r_i, rows)
+        return rows
+
+    @triton.jit
+    def _halves(w, BITS: tl.constexpr, POS: tl.constexpr, J: tl.constexpr):
+        """Codes ``2J`` and ``2J + 1`` of each word, at bit ``POS`` of its two 16-bit halves (unmasked)."""
+        if POS >= J * BITS:
+            y = w << (POS - J * BITS)
+        else:
+            y = w >> (J * BITS - POS)
+        return y
+
+    @triton.jit
+    def _join4(a, b, c, d):
+        return tl.interleave(tl.interleave(a, c), tl.interleave(b, d))
+
+    @triton.jit
+    def _unpack(w, base, BITS: tl.constexpr, POS: tl.constexpr):
+        """Words ``[T, W]`` -> int16 ``base | code << POS`` in channel order, ``[T, W * 32 / BITS]``
+        (``base`` holds the 16-bit value twice).
+
+        Two codes per shift and mask, thanks to quant.pack's bit order.
         """
-        offs_t = t0 + tl.arange(0, TILE)
-        offs_d = tl.arange(0, D)
-        valid = offs_t < n_valid
+        M: tl.constexpr = (((1 << BITS) - 1) << POS) * 65537
+        if BITS == 8:
+            y = tl.interleave((_halves(w, 8, POS, 0) & M) | base, (_halves(w, 8, POS, 1) & M) | base)
+        elif BITS == 4:
+            y = _join4(
+                (_halves(w, 4, POS, 0) & M) | base, (_halves(w, 4, POS, 1) & M) | base,
+                (_halves(w, 4, POS, 2) & M) | base, (_halves(w, 4, POS, 3) & M) | base,
+            )
+        else:
+            y = tl.interleave(
+                _join4(
+                    (_halves(w, 2, POS, 0) & M) | base, (_halves(w, 2, POS, 2) & M) | base,
+                    (_halves(w, 2, POS, 4) & M) | base, (_halves(w, 2, POS, 6) & M) | base,
+                ),
+                _join4(
+                    (_halves(w, 2, POS, 1) & M) | base, (_halves(w, 2, POS, 3) & M) | base,
+                    (_halves(w, 2, POS, 5) & M) | base, (_halves(w, 2, POS, 7) & M) | base,
+                ),
+            )
+        return tl.interleave(y.to(tl.int16), (y >> 16).to(tl.int16))
 
-        # Where each token's row lives: chunk j of the block.
-        j = offs_t // tpc
-        ext = (j > 0) & valid
-        ids = tl.load(table_ptr + blk * table_s0 + (j - 1), mask=ext, other=0).to(tl.int64)
-        page = tl.where(ext, ids // KC, blk)
-        slot = tl.where(ext, ids % KC, 0)
-        row = page * data_s0 + slot * data_s1 + ((offs_t % tpc) * (2 * side_bytes)).to(tl.int64)
+    @triton.jit
+    def _load_words(pages_ptr, rows, W: tl.constexpr):
+        ptr = (pages_ptr + rows).to(tl.pointer_type(tl.int32))
+        return tl.load(ptr[:, None] + tl.arange(0, W)[None, :])
 
-        # K: one group per tile. Either its codes (+ per-channel stats) or,
-        # for the block's open group, the full-precision residual.
-        grp = t0 // KG
-        in_res = (rslot >= 0) & (grp == rgrp)
-        k_raw = tl.load(
-            data_ptr + row[:, None] + head_off + byte_d[None, :],
-            mask=valid[:, None] & (in_res == 0), other=0,
-        ).to(tl.int32)
-        k_code = (k_raw >> shift_d[None, :]) & mask_val
-        st = blk * ks_s0 + grp * ks_s1 + h * ks_s2 + offs_d
-        k_scale = tl.load(ks_ptr + st).to(tl.float32)
-        k_min = tl.load(km_ptr + st).to(tl.float32)
-        k = k_code.to(tl.float32) * k_scale[None, :] + k_min[None, :]
-        k_res = tl.load(
-            res_ptr + tl.maximum(rslot, 0) * res_s0 + (offs_t % KG)[:, None] * res_s1 + h * res_s2 + offs_d[None, :],
-            mask=valid[:, None] & in_res, other=0.0,
-        ).to(tl.float32)
-        k = tl.where(in_res, k_res, k)
+    @triton.jit
+    def load_codes(pages_ptr, rows, D: tl.constexpr, BITS: tl.constexpr):
+        """A tile's codes as int16 ``[TILE, D]``."""
+        return _unpack(_load_words(pages_ptr, rows, (D * BITS) // 32), 0, BITS, 0)
 
-        # V: per-token stats, one per VG channels, broadcast over the group.
-        v_raw = tl.load(
-            data_ptr + row[:, None] + side_bytes + head_off + byte_d[None, :], mask=valid[:, None], other=0
-        ).to(tl.int32)
-        v_code = ((v_raw >> shift_d[None, :]) & mask_val).to(tl.float32)
-        G: tl.constexpr = D // VG
-        vs_off = blk * vs_s0 + offs_t[:, None] * vs_s1 + h * vs_s2 + tl.arange(0, G)[None, :]
-        v_scale = tl.load(vs_ptr + vs_off, mask=valid[:, None], other=0.0).to(tl.float32)
-        v_min = tl.load(vm_ptr + vs_off, mask=valid[:, None], other=0.0).to(tl.float32)
-        v = tl.reshape(
-            tl.reshape(v_code, [TILE, G, VG]) * v_scale[:, :, None] + v_min[:, :, None], [TILE, D]
+    @triton.jit
+    def load_ones(pages_ptr, rows, ones, D: tl.constexpr, BITS: tl.constexpr):
+        """A tile's codes as fp16 ``1 + code / 2**BITS`` (exact), ``[TILE, D]``.
+
+        The code goes straight into the top mantissa bits of 1.0, so there is
+        no int-to-float conversion; users fold the constant 1 into the group's
+        offset. ``ones`` is ``FP16_ONES``, passed at runtime: a mask-and-or
+        instruction takes only one immediate, so a constant would cost a
+        second instruction per pair of codes.
+        """
+        return _unpack(_load_words(pages_ptr, rows, (D * BITS) // 32), ones, BITS, 10 - BITS).to(
+            tl.float16, bitcast=True
         )
-        return k, v, offs_t, valid
+
+
+def layout_consts(store) -> dict:
+    """The read kernels' compile-time layout constants for ``store``."""
+    L = store.layout
+    o = L.offsets
+    return dict(
+        H=L.num_kv_heads, D=L.head_size, BS=L.block_size, KG=L.k_group, VG=L.v_group, KC=L.chunks_per_page,
+        O_V=o["v_stats"], O_KS=o["k_scale"], O_KM=o["k_min"], O_DATA=o["data"], CB=L.chunk_bytes,
+    )

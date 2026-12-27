@@ -10,6 +10,15 @@ Run:
     modal run scripts/modal_bench_h100.py                         # smoke test, 1x H100, ~15 min
     modal run --detach scripts/modal_bench_h100.py --steps all    # full run, 4x H100, ~2.5 h
     modal run --detach scripts/modal_bench_h100.py --script graphs   # echokv_bench_graphs.sh, 1x H100, ~35 min
+    # fast-decode branch vs stock and main's kernel: first look (~25 min), then everything (~80 min)
+    modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup check kernel short" --hours 0.75
+    modal run --detach scripts/modal_bench_h100.py --script fast --hours 2
+
+    # one comparison, with settings for the script (NAME=value, separated by ";")
+    modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup out1k latency quality" --hours 1 \\
+        --settings "CONFIGS=stock echokv-int4 echokv-live-mem6; USERS=16; TAUS=0.003 0.01"
+
+--hours is a hard limit: Modal stops the container, and the billing, when it is reached.
 
 --steps takes the script's step names ("setup unit e2e profile8b" by
 default for the h100 script, "all" for every step; the graphs script runs
@@ -37,8 +46,16 @@ import modal
 LOCAL_REPO = Path(__file__).resolve().parents[1]
 REMOTE_REPO = "/root/echokv"
 SMOKE = "setup unit e2e profile8b"
-SCRIPTS = {"h100": "scripts/echokv_bench_h100.sh", "graphs": "scripts/echokv_bench_graphs.sh"}
+SCRIPTS = {"h100": "scripts/echokv_bench_h100.sh", "graphs": "scripts/echokv_bench_graphs.sh",
+           "fast": "scripts/echokv_lambda_h100.sh"}
+BASELINE = "0cb1619"  # main, round 7: the fast script times its decode kernel too
+MODEL8 = "unsloth/Llama-3.1-8B-Instruct"  # default in the graphs and fast scripts
 MODEL70 = "unsloth/Llama-3.3-70B-Instruct"  # MODEL70 default in echokv_bench_h100.sh
+
+if modal.is_local():  # the upload has no git history
+    (LOCAL_REPO / ".baseline").mkdir(exist_ok=True)
+    tar = subprocess.run(["git", "archive", BASELINE, "echokv_vllm"], cwd=LOCAL_REPO, capture_output=True)
+    subprocess.run(["tar", "-x", "-C", str(LOCAL_REPO / ".baseline")], input=tar.stdout, check=not tar.returncode)
 
 # torch 2.13 (pinned by vLLM 0.32.0) is built for CUDA 13.0; FlashInfer
 # JIT-compiles kernels at first use, so the image needs a matching nvcc.
@@ -62,7 +79,7 @@ results = modal.Volume.from_name("echokv-results", create_if_missing=True)
 
 
 @app.function(gpu="H100!", timeout=3600, volumes={"/cache": hf_cache, "/results": results})
-def bench(steps: str, run_name: str, script: str = SCRIPTS["h100"]) -> int:
+def bench(steps: str, run_name: str, script: str = SCRIPTS["h100"], settings: dict | None = None) -> int:
     out = Path("/results") / run_name
     out.mkdir(parents=True, exist_ok=True)
     (Path(REMOTE_REPO) / "results").mkdir(exist_ok=True)
@@ -76,7 +93,7 @@ def bench(steps: str, run_name: str, script: str = SCRIPTS["h100"]) -> int:
             hf_cache.commit()
 
     threading.Thread(target=commit_periodically, daemon=True).start()
-    env = {**os.environ, "PY": sys.executable, "HF_HOME": "/cache/hf"}
+    env = {**os.environ, "PY": sys.executable, "HF_HOME": "/cache/hf", **(settings or {})}
     if steps != "all":
         env["STEPS"] = steps
     rc = subprocess.run(["bash", script], cwd=REMOTE_REPO, env=env).returncode
@@ -97,7 +114,10 @@ def prefetch(model: str) -> None:
 
 
 @app.local_entrypoint()
-def main(steps: str = "", hours: float = 0, script: str = "h100"):
+def main(steps: str = "", hours: float = 0, script: str = "h100", settings: str = ""):
+    extra = dict(s.strip().split("=", 1) for s in settings.split(";") if s.strip())
+    git = lambda *a: subprocess.run(["git", *a], cwd=LOCAL_REPO, capture_output=True, text=True).stdout  # noqa: E731
+    extra["CODE_ID"] = (git("rev-parse", "HEAD") + git("status", "--short", "--", "echokv_vllm", "evaluation", "scripts")).strip()
     steps = steps or (SMOKE if script == "h100" else "all")
     ngpu = 4 if script == "h100" and (steps == "all" or "70b" in steps) else 1
     hours = hours or (5 if ngpu == 4 else 1.5)
@@ -107,8 +127,11 @@ def main(steps: str = "", hours: float = 0, script: str = "h100"):
     if ngpu == 4:
         print(f"== downloading {MODEL70} on CPU first")
         prefetch.remote(MODEL70)
+    if script == "fast":
+        print(f"== downloading {MODEL8} on CPU first")
+        prefetch.remote(MODEL8)
     # "H100!": plain "H100" lets Modal substitute H200s (it did for 20261101_183932).
-    rc = bench.with_options(gpu=f"H100!:{ngpu}",timeout=int(hours * 3600)).remote(steps, run_name, SCRIPTS[script])
+    rc = bench.with_options(gpu=f"H100!:{ngpu}", timeout=int(hours * 3600)).remote(steps, run_name, SCRIPTS[script], extra)
     dest = LOCAL_REPO / "results" / "echokv_gpu"
     dest.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, "-m", "modal", "volume", "get", "echokv-results", f"/{run_name}", f"{dest}/"], check=True)

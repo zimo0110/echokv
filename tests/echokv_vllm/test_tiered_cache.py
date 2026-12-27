@@ -195,3 +195,12 @@ def test_layout_rejects_bad_configs():
 def test_declared_bytes_cover_layout(h, d, bs, mem):
     layout = TieredLayout(num_kv_heads=h, head_size=d, block_size=bs, mem_bits=mem)
     assert bs * TieredLayout.per_token_bytes(h, d, mem) >= layout.page_bytes
+
+
+def test_reopened_block_is_not_a_demotion_victim_until_full():
+    """A reused block's fill starts over: demotion only takes blocks that are full now."""
+    cache, *_ = make_cache(4, 4)
+    cache.write(*tokens(BS, 0), torch.arange(BS), 4)
+    assert cache.shared.fill_h[0] == BS
+    cache.write(*tokens(5, 1), torch.arange(5), 4)
+    assert cache.shared.fill_h[0] == 5

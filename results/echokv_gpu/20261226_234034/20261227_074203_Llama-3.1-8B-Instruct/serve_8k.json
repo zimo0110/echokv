@@ -1,0 +1,79 @@
+{
+ "args": {
+  "model": "unsloth/Llama-3.1-8B-Instruct",
+  "tp": 1,
+  "kv_cache_gib": 8.0,
+  "input_len": 8192,
+  "output_len": 256,
+  "concurrency": [
+   16
+  ],
+  "prompts_per_level": 4,
+  "configs": [
+   "stock",
+   "echokv-int4",
+   "echokv-live-mem6"
+  ],
+  "max_num_seqs": 256,
+  "prefixes": 0,
+  "suffix_len": 128,
+  "port": 8321,
+  "out": "results/echokv_gpu/20261227_074203_Llama-3.1-8B-Instruct/serve_8k.json"
+ },
+ "results": {
+  "stock": {
+   "16": {
+    "completed": 64,
+    "request_throughput": 1.8081107379921186,
+    "output_throughput": 462.87634892598237,
+    "total_token_throughput": 15274.919514557418,
+    "median_ttft_ms": 4793.977182499986,
+    "p90_ttft_ms": 6993.899419799982,
+    "p99_ttft_ms": 7843.262681339944,
+    "median_tpot_ms": 12.089722633333407,
+    "p90_tpot_ms": 13.676849993725602,
+    "p99_tpot_ms": 13.71614635858828,
+    "median_itl_ms": 8.860948999995344,
+    "p99_itl_ms": 207.27961199994522,
+    "median_e2el_ms": 7877.017599499994,
+    "p99_e2el_ms": 11261.643412899934
+   }
+  },
+  "echokv-int4": {
+   "16": {
+    "completed": 64,
+    "request_throughput": 2.396503305972135,
+    "output_throughput": 613.5048463288665,
+    "total_token_throughput": 20245.659928852594,
+    "median_ttft_ms": 1316.1199300000135,
+    "p90_ttft_ms": 2382.0100248999897,
+    "p99_ttft_ms": 3576.5050663300417,
+    "median_tpot_ms": 20.8425439058824,
+    "p90_tpot_ms": 23.30690133803902,
+    "p99_tpot_ms": 24.453389074666593,
+    "median_itl_ms": 12.652220000006764,
+    "p99_itl_ms": 223.63478994000616,
+    "median_e2el_ms": 6638.377565999974,
+    "p99_e2el_ms": 9177.957057430025
+   }
+  },
+  "echokv-live-mem6": {
+   "16": {
+    "completed": 64,
+    "request_throughput": 2.401316686543695,
+    "output_throughput": 614.7370717551859,
+    "total_token_throughput": 20286.323367921133,
+    "median_ttft_ms": 1305.929547999881,
+    "p90_ttft_ms": 3091.672457000095,
+    "p99_ttft_ms": 3553.615675310077,
+    "median_tpot_ms": 20.79163975882408,
+    "p90_tpot_ms": 23.19799094549001,
+    "p99_tpot_ms": 24.80750161599963,
+    "median_itl_ms": 12.555358000099659,
+    "p99_itl_ms": 224.3237430399267,
+    "median_e2el_ms": 6615.631648999965,
+    "p99_e2el_ms": 9120.695789510057
+   }
+  }
+ }
+}

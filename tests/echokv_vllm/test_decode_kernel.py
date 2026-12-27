@@ -7,10 +7,12 @@ docker/triton-interp). Elsewhere only the reference checks run.
 import os
 from unittest import mock
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
+from echokv_vllm.host_slots import split_batch
 from echokv_vllm.kernels import decode as dec
 from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
 
@@ -188,3 +190,66 @@ def test_graph_padding_and_fixed_split_grid(use_triton):
         alone = torch.zeros_like(out[:1])  # cast by the kernel, like out
         dec._decode_triton(store, q_all[:1], table[:1], lens_t[:1], d**-0.5, 2, out=alone, num_splits=3)
         assert torch.equal(alone[0], out[0])
+
+
+@pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")
+@pytest.mark.parametrize("mem", [4, 8])
+def test_int4_only_kernel_matches_reference(mem):
+    """A pinned INT4 cache compiles only that tier's code; never-written blocks stay safe."""
+    h, d, bs, lens = 2, 64, 64, [1, 64, 200]
+    store, table, lens_t = build(h, d, bs, mem, lens, [4], seed=5)
+    q = torch.randn(3, 4 * h, d, device=DEVICE)
+    generic = dec._decode_triton(store, q, table, lens_t, d**-0.5, 2)
+    store.only_int4 = True
+    got = dec._decode_triton(store, q, table, lens_t, d**-0.5, 2)
+    ref = dec.decode_attention_torch(store, q, table, lens_t, d**-0.5)
+    torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3)
+    torch.testing.assert_close(got, generic, rtol=1e-3, atol=1e-3)
+    unused = next(b for b in range(store.num_blocks) if int(store.tag[b]) == 0)
+    fresh = torch.tensor([[unused]], dtype=torch.int32, device=DEVICE)
+    assert torch.isfinite(dec._decode_triton(store, q[:1], fresh, torch.tensor([9], device=DEVICE), d**-0.5, 2)).all()
+    with pytest.raises(ValueError, match="pinned to INT4"):
+        store.open_blocks([unused], 8)
+
+
+@pytest.mark.parametrize("use_triton", [False, True])
+def test_short_chunks_through_the_decode_path(use_triton):
+    """The backend sends chunks of a few tokens to the decode kernel, one entry per
+    token; the result must equal causal attention over the chunk, also when the
+    chunk crosses a K group or a block."""
+    if use_triton and not TRITON_OK:
+        pytest.skip("needs CUDA or TRITON_INTERPRET=1")
+    from echokv_vllm.kernels.prefill import prefill_attention_torch
+
+    h, d, bs = 2, 64, 64
+    lens = [70, 7, 129, 100, 40]
+    chunks = [16, 7, 3, 1, 40]  # crosses a block, whole prompt, crosses a block, decode, a real prefill
+    store, table, _ = build(h, d, bs, 4, lens, [4], seed=6)
+    qsl = np.cumsum([0, *chunks])
+    q = torch.randn(int(qsl[-1]), 4 * h, d, device=DEVICE)
+    (rows, reqs, dl), prefill, prefill_reqs = split_batch(qsl, np.array(lens), int(qsl[-1]))
+    assert sorted(rows.tolist()) == list(range(16 + 7 + 3 + 1))
+    assert prefill == [(27, 67, 40, 0)] and prefill_reqs == [4]
+    out = torch.zeros_like(q)
+    with mock.patch.object(dec, "_use_triton", lambda dev: use_triton):
+        dec.decode_attention(store, q, table, torch.as_tensor(dl, device=DEVICE), d**-0.5, 2,
+                             q_rows=torch.as_tensor(rows, device=DEVICE), bt_rows=torch.as_tensor(reqs, device=DEVICE),
+                             out=out, num_splits=3)
+    ref = torch.zeros_like(q)
+    chunk_list = [(int(qsl[r]), int(qsl[r + 1]), lens[r], 0) for r in range(4)]
+    prefill_attention_torch(store, q, ref, chunk_list, table, d**-0.5, req_of=[0, 1, 2, 3])
+    torch.testing.assert_close(out, ref, rtol=5e-3, atol=5e-3)
+
+
+def test_split_batch_keeps_graph_padding():
+    (rows, reqs, dl), prefill, _ = split_batch(np.array([0, 1, 2, 2, 2]), np.array([5, 9, 0, 0]), 2)
+    assert (rows.tolist(), reqs.tolist(), dl.tolist()) == ([0, 1, 1, 1], [0, 1, 2, 3], [5, 9, 0, 0])
+    assert not prefill
+
+
+def test_many_short_chunks_take_the_dense_path():
+    """vLLM's default dummy batch, 1024 requests of 16 tokens, must not become 16K decode entries."""
+    (rows, _, _), prefill, reqs = split_batch(np.arange(1025) * 16, np.full(1024, 16), 16384)
+    assert rows.size == 0 and len(prefill) == len(reqs) == 1024
+    (rows, _, _), prefill, _ = split_batch(np.arange(33) * 16, np.full(32, 16), 512)
+    assert rows.size == 512 and not prefill

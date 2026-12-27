@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-11-03.
+Last updated: 2026-12-27.
 
 ## TL;DR
 
@@ -377,7 +377,8 @@ against 0.53 s for stock's flash-attention (prefill and decode together).
 KV writes are 0.07 s.
 
 **Throughput,** 256 × (1,024 in, 256 out), 8 GiB KV, from
-`graphs_short.json`. Memory isn't the limit here, so this measures overhead.
+`graphs_short.json`. (Corrected 2026-12-26: memory does limit stock here. Its cache holds about 51
+of these requests, so EchoKV loses in spite of running more at once.)
 
 | config | KV tokens | out tok/s | speed |
 |---|---:|---:|---:|
@@ -404,7 +405,78 @@ from `graphs_latency.json`:
   first token.**
 - **Time per output token is 2.5–4× stock's.** EchoKV admits more
   requests at once, so each decodes alongside more others, and its decode
-  kernel is about 2× flash-attention's GPU time.
+  kernel is slow. (Corrected 2026-12-26: per decode call it takes 2.2–2.5×
+  flash-attention's time, measured on an H100. The 2× in the profile compares it with stock's
+  prefill and decode together.)
+- **EchoKV used more memory than stock in these runs:** its residual buffer,
+  about 2 GiB at vLLM's default of 1,024 sequences, sits outside the 8 GiB.
+  The benchmark drivers now count it.
+
+## GPU: one Modal H100, `fast-decode` against stock, INT4 and live (2026-12-27, commit `5bacff1`)
+
+Llama-3.1-8B, 8 GiB KV per config, EchoKV's residual buffer included. One run per config. "Live" is
+the controller at its default tau (0.01) with a 6-bit budget. Raw files, GPU traces included:
+`results/echokv_gpu/20261226_234034/`.
+
+**Throughput,** 256 × (1,024 in, 1,024 out):
+
+| config | KV tokens | out tok/s | speed |
+|---|---:|---:|---:|
+| stock vLLM (bf16) | 65,536 | 3,530 | 1.00× |
+| EchoKV INT4 | 195,072 (2.98×) | 5,356 | **1.52×** |
+| live, 6-bit budget | 139,456 (2.13×) | 5,136 | 1.45×, every layer at INT4 |
+
+**Serving latency,** 8,192-token prompts, 256 out, 16 users, medians in ms:
+
+| config | out tok/s | TTFT | TPOT | E2E | E2E p99 |
+|---|---:|---:|---:|---:|---:|
+| stock | 463 | 4,794 | **12** | 7,877 | 11,262 |
+| EchoKV INT4 | 614 (**1.33×**) | **1,316** | 21 | **6,638** | 9,178 |
+| live, 6-bit budget | 615 (**1.33×**) | **1,306** | 21 | **6,616** | 9,121 |
+
+Round 7, in its own session: 0.96× throughput, TPOT 33 ms and E2E 9,454 ms for INT4.
+
+**Profile,** 64 × (1K in, 128 out): wall 3.6 s stock, 2.9 s INT4, 2.9 s live. The decode kernel takes
+436 ms, down from 1,077 ms in round 7; stock's flash-attention (prefill and decode) takes 526 ms.
+
+**Quality,** WikiText-103, ΔNLL against stock (live at interval 8, 6-bit budget):
+
+| config | 2K context | 8K context | bits | layers |
+|---|---:|---:|---:|---|
+| stock NLL | 1.8860 | 1.8352 | | |
+| INT8 | −0.0006 | +0.0001 | 8.0 | |
+| INT4 | +0.0050 | +0.0049 | 4.0 | |
+| live τ=0.003 | +0.0002 | +0.0003 | 7.6 | 29 at INT8, 3 at INT4 |
+| live τ=0.01 | +0.0050 | +0.0049 | 4.0 | all INT4 |
+
+- The controller reacts, but only to nearly all INT8 or all INT4 here, so it does not yet beat either
+  fixed setting. Taus between 0.003 and 0.005 are untested.
+- Live τ=0.003 chose the same layers at both contexts.
+- 7.6 bits do not fit a 6-bit budget once the cache is full: old blocks then drop to INT2. This test
+  did not record whether that happened, so do not read it as quality under load.
+
+## GPU: one Modal H100, `fast-decode` first look (2026-12-26)
+
+Llama-3.1-8B, 8 GiB KV per config, EchoKV's residual buffer included. One run per config, so small
+differences (such as live against INT4) mean nothing. Raw files: `results/echokv_gpu/20261226_231633/`.
+All GPU unit tests (103 passed, 3 skipped) and end-to-end tests (3 passed) pass.
+
+**Decode kernel,** µs per layer and step (× flash-attention on bf16):
+
+| sequences × tokens | flash bf16 | INT4 main | INT4 new | INT8 main | INT8 new |
+|---|---:|---:|---:|---:|---:|
+| 64 × 1K | 107 | 238 (2.23×) | **98 (0.92×)** | 241 (2.25×) | 109 (1.01×) |
+| 16 × 8K | 185 | 455 (2.45×) | **180 (0.97×)** | 468 (2.52×) | 198 (1.07×) |
+| 32 × 8K | 370 | 891 (2.41×) | **346 (0.94×)** | 939 (2.54×) | 384 (1.04×) |
+| 4 × 32K | 189 | 465 (2.47×) | **168 (0.89×)** | 472 (2.50×) | 181 (0.96×) |
+
+**Throughput,** 256 × (1,024 in, 256 out):
+
+| config | KV tokens | out tok/s | speed |
+|---|---:|---:|---:|
+| stock vLLM (bf16) | 65,536 | 3,540 | 1.00× |
+| EchoKV INT4 | 195,072 (2.98×) | 4,576 | **1.29×** (round 7: 0.90×) |
+| live, 4-bit budget | 195,072 (2.98×) | 4,605 | 1.30×, every layer at INT4 |
 
 ## GPU: Modal H100 / H200, round 6 (commit `b95f4b8`)
 
@@ -533,6 +605,7 @@ bash scripts/echokv_gpu_validate.sh                                   # tests + 
 MODEL=unsloth/Llama-3.1-8B-Instruct bash scripts/echokv_gpu_validate.sh  # ungated Llama mirror
 bash scripts/echokv_bench_h100.sh                                      # 4x H100: 8B, then 70B TP=4
 bash scripts/echokv_bench_graphs.sh                                    # round 7: CUDA graphs, ~35 min
+bash scripts/echokv_lambda_h100.sh                                     # branch fast-decode vs stock and main, 1x H100, ~80 min
 ```
 
 ## Next
@@ -565,8 +638,23 @@ tier decisions are unchanged: a CPU run is identical to round 6.
   a fixed split grid, with each sequence's split size taken from its own
   length (still batch-invariant).
 
-1. **The decode kernel is the next limit:** about 2× flash-attention's
-   GPU time on the H100 now that the CPU overhead is gone (round 7 above).
-2. **Rerun 70B (TP=4) on `round7`** with `scripts/echokv_bench_h100.sh`.
+**Decode kernel (branch `decode-speed`).** On the H100 it took 2× flash-attention's
+GPU time while reading 3.5× fewer bytes, so it is limited by latency and
+instruction count, not memory bandwidth. Changes, not yet measured on a GPU
+(the CPU and Triton-interpreter suites pass, on Triton 3.5.1):
+- **Code compiled per tier:** the kernel branches on each block's tier once
+  and reads each token's packed codes as one vector, unpacked in registers,
+  instead of one byte load per channel.
+- **The next block's metadata is fetched early:** its tier, residual slot and
+  chunk ids load while the current block is processed, not before it.
+- **Finer splits:** at least 4 blocks per split, down from 16, so a 1K-token
+  sequence spreads over 5 programs instead of 2.
+- **Softmax scale folded into the query** once per program.
+
+1. **Measure it on one H100:** `STEPS="unit decode profile short latency cap7"`
+   with `scripts/echokv_bench_graphs.sh`. `decode` times the kernel alone
+   against flash-attention, `profile` compares with round 7's 1.08 s, and
+   `cap7` separates kernel speed from concurrency in time per output token.
+2. **Rerun 70B (TP=4)** with `scripts/echokv_bench_h100.sh`.
 3. **Try long-context workloads** (e.g. RULER), where per-layer adaptation
    has more room to help.

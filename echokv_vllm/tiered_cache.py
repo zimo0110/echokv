@@ -16,13 +16,15 @@ page (one vLLM block of ``bs`` tokens) is laid out as:
     header     bs bytes. [0] block tier (0 = never opened, else 2/4/8),
                [1] bitmask of K groups sealed early, [4:16] int32 ids of up
                to 3 extra pool chunks.
-    V stats    fp16 scale, fp16 min, each [bs, H, D / v_group]
+    V stats    fp16 [H, bs, 2, D / v_group]: each token's scales, then its mins
     K stats    fp16 scale, fp16 min, each [bs / k_group, H, D]
     data       k_c = mem_bits // 2 chunks of bs*H*D/2 bytes. One chunk holds
                a whole block's K+V codes at INT2.
 
-Token rows are ``[K codes | V codes]`` packed along head_dim. Chunk ``j`` of a
-block holds tokens ``[j * tpc, (j + 1) * tpc)``, ``tpc = 2 * bs / bits``.
+Chunk ``j`` of a block holds tokens ``[j * tpc, (j + 1) * tpc)``,
+``tpc = 2 * bs / bits``, laid out ``[K or V, head, token, code bytes]``. An
+attention program reads one head, so its codes and V stats are contiguous.
+Every tier has the same ``head_bytes`` per chunk, side and head.
 
 A block's tier is fixed when its first token (offset 0) is written, using
 the layer's tier at that moment. That is the forward-only rule: changing a
@@ -120,9 +122,8 @@ class TieredLayout:
     @property
     def offsets(self) -> dict[str, int]:
         bs, h, d = self.block_size, self.num_kv_heads, self.head_size
-        o = {"v_scale": bs}
-        o["v_min"] = o["v_scale"] + bs * h * self.v_groups * 2
-        o["k_scale"] = o["v_min"] + bs * h * self.v_groups * 2
+        o = {"v_stats": bs}
+        o["k_scale"] = o["v_stats"] + bs * h * 2 * self.v_groups * 2
         o["k_min"] = o["k_scale"] + self.k_groups_per_block * h * d * 2
         o["data"] = o["k_min"] + self.k_groups_per_block * h * d * 2
         o["end"] = o["data"] + self.chunks_per_page * self.chunk_bytes
@@ -136,12 +137,10 @@ class TieredLayout:
     def page_bytes(self) -> int:
         return self.offsets["end"]
 
-    def side_bytes(self, bits: int) -> int:
-        """Bytes of K (or V) codes per token at ``bits``."""
-        return self.num_kv_heads * self.head_size * bits // 8
-
-    def row_bytes(self, bits: int) -> int:
-        return 2 * self.side_bytes(bits)
+    @property
+    def head_bytes(self) -> int:
+        """Bytes of one head's K (or V) codes in a chunk, the same at every tier."""
+        return self.block_size * self.head_size // 4
 
     def tokens_per_chunk(self, bits: int) -> int:
         return 2 * self.block_size // bits
@@ -152,6 +151,8 @@ class TieredKVCache:
 
     ``shared`` is the ``SharedState`` of the layer's KV cache group (planner,
     residual map, per-block bookkeeping); a standalone store makes its own.
+    ``only_int4`` promises that every block opens at INT4, which lets the
+    decode kernel compile without the other tiers.
     """
 
     def __init__(
@@ -162,6 +163,7 @@ class TieredKVCache:
         residual_dtype: torch.dtype = torch.float32,
         residual: torch.Tensor | None = None,
         shared: SharedState | None = None,
+        only_int4: bool = False,
     ) -> None:
         if pages.dtype != torch.uint8 or pages.dim() != 2:
             raise ValueError("pages must be a 2-D uint8 tensor")
@@ -174,7 +176,10 @@ class TieredKVCache:
         h, d, bs = L.num_kv_heads, L.head_size, L.block_size
         o = L.offsets
         dev = pages.device
+        if only_int4 and L.chunks_per_page < 2:
+            raise ValueError("only_int4 needs mem_bits >= 4")
         self.layout = L
+        self.only_int4 = only_int4
         self.num_blocks = n
         self.device = dev
         self.pages = pages
@@ -186,8 +191,9 @@ class TieredKVCache:
         def f16(name, nxt, *shape):
             return pages[:, o[name] : o[nxt]].view(torch.float16).view(n, *shape)
 
-        self.v_scale = f16("v_scale", "v_min", bs, h, L.v_groups)
-        self.v_min = f16("v_min", "k_scale", bs, h, L.v_groups)
+        v_stats = f16("v_stats", "k_scale", h, bs, 2, L.v_groups)
+        self.v_scale = v_stats[:, :, :, 0].transpose(1, 2)  # [n, bs, H, G] views
+        self.v_min = v_stats[:, :, :, 1].transpose(1, 2)
         self.k_scale = f16("k_scale", "k_min", L.k_groups_per_block, h, d)
         self.k_min = f16("k_min", "data", L.k_groups_per_block, h, d)
         self.data = pages[:, o["data"] : o["end"]].view(n, L.chunks_per_page, L.chunk_bytes)
@@ -270,6 +276,8 @@ class TieredKVCache:
         """
         if target_bits not in SUPPORTED_BITS:
             raise ValueError(f"unsupported target bits {target_bits}")
+        if self.only_int4 and target_bits != 4:
+            raise ValueError("this cache is pinned to INT4 (ECHOKV_FIXED_BITS)")
         blocks = np.asarray(blocks.cpu() if torch.is_tensor(blocks) else blocks, dtype=np.int64)
         self._settle(blocks)
         for b in blocks.tolist():
@@ -347,32 +355,28 @@ class TieredKVCache:
 
     # -- addressing -------------------------------------------------------
 
-    def _locate(self, blk: torch.Tensor, off: torch.Tensor, bits: int):
-        """(page, chunk slot, byte offset) of each token's K+V row at ``bits``."""
+    def _index(self, blk: torch.Tensor, off: torch.Tensor, bits: int, side: int):
+        """Index into ``data`` of each token's K (side=0) or V (side=1) codes: ``[n, H, bytes]``."""
         L = self.layout
+        dev = self.device
         tpc = L.tokens_per_chunk(bits)
         j = off // tpc
         ids = self.table[blk, (j - 1).clamp_min(0)].long()
         ext = j > 0
         page = torch.where(ext, ids // L.chunks_per_page, blk)
         slot = torch.where(ext, ids % L.chunks_per_page, torch.zeros_like(blk))
-        return page, slot, (off % tpc) * L.row_bytes(bits)
+        nb = L.head_size * bits // 8  # code bytes per token and head
+        head = side * L.chunk_bytes // 2 + torch.arange(L.num_kv_heads, device=dev) * L.head_bytes
+        cols = ((off % tpc) * nb).view(-1, 1, 1) + head.view(1, -1, 1) + torch.arange(nb, device=dev)
+        return page.view(-1, 1, 1), slot.view(-1, 1, 1), cols
 
     def _write_side(self, blk, off, bits: int, codes: torch.Tensor, side: int) -> None:
-        """Pack ``codes [n, H, D]`` into the K (side=0) or V (side=1) half of each row."""
-        if blk.numel() == 0:
-            return
-        page, slot, byte = self._locate(blk, off, bits)
-        sb = self.layout.side_bytes(bits)
-        cols = (byte + side * sb).unsqueeze(1) + torch.arange(sb, device=self.device)
-        self.data[page.unsqueeze(1), slot.unsqueeze(1), cols] = pack(codes, bits).reshape(blk.numel(), -1)
+        """Pack and store ``codes [n, H, D]`` as the K (side=0) or V (side=1) of each token."""
+        if blk.numel():
+            self.data[self._index(blk, off, bits, side)] = pack(codes, bits)
 
     def _read_side(self, blk, off, bits: int, side: int) -> torch.Tensor:
-        page, slot, byte = self._locate(blk, off, bits)
-        sb = self.layout.side_bytes(bits)
-        cols = (byte + side * sb).unsqueeze(1) + torch.arange(sb, device=self.device)
-        rows = self.data[page.unsqueeze(1), slot.unsqueeze(1), cols]
-        return unpack(rows, bits).view(blk.numel(), self.layout.num_kv_heads, self.layout.head_size)
+        return unpack(self.data[self._index(blk, off, bits, side)], bits)
 
     # -- write ------------------------------------------------------------
 

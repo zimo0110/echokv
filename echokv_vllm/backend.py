@@ -25,7 +25,6 @@ request), which is also the oracle the Triton kernels are tested against.
 
 from __future__ import annotations
 
-import itertools
 import os
 from dataclasses import dataclass, replace
 from typing import ClassVar
@@ -52,14 +51,10 @@ from echokv_vllm._util import to_device
 from echokv_vllm.canary import canary_kl, ring_view
 from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
-from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step
+from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, split_batch
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_attention
-from echokv_vllm.kernels.prefill import (
-    FUSED_MAX_CHUNK,
-    build_dequant_work,
-    build_tiles,
-    prefill_attention,
-)
+from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
+from echokv_vllm.kernels.tune import tune_decode, warm_prefill
 from echokv_vllm.quant import SUPPORTED_BITS
 from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
 from echokv_vllm.write_plan import SharedState, WriteMeta
@@ -129,14 +124,13 @@ class EchoKVMetadata:
     write: WriteMeta | None  # None: no KV cache bound yet (memory profiling); attention is skipped
     canary_rows: torch.Tensor | None  # [canary_max_q] query rows to stash for the canary
     fire: bool  # this step's query rows feed the canary (computed at the next build)
-    decode_rows: torch.Tensor | None  # [nd] query rows of single-token requests
+    decode_rows: torch.Tensor | None  # [nd] query rows for the decode kernel (single tokens, short chunks)
     decode_reqs: torch.Tensor | None  # [nd] their request indices
-    decode_lens: torch.Tensor | None  # [nd] their cache lengths (0 = CUDA-graph padding)
+    decode_lens: torch.Tensor | None  # [nd] cache lengths they see (0 = CUDA-graph padding)
     num_splits: int  # decode split grid (fixed, so CUDA graphs can replay it)
     prefill: list[tuple[int, int, int, int]]  # (q_start, q_end, ctx, gather_start)
     prefill_reqs: list[int]  # request index (block-table row) of each prefill entry
-    prefill_tiles: torch.Tensor | None  # fused Triton prefill work list (tiny chunks)
-    prefill_dense: tuple | None  # dequantize + flash-attention inputs (see kernels/prefill.py)
+    prefill_dense: list[DensePrefill] | None  # dequantize + flash-attention inputs
     prefill_blk: torch.Tensor | None  # PyTorch path: gather index over all prefill contexts
     prefill_off: torch.Tensor | None
 
@@ -249,18 +243,16 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
 
     def __init__(self, kv_cache_spec, layer_names, vllm_config, device) -> None:
         super().__init__(kv_cache_spec, layer_names, vllm_config, device)
+        _check_supported(vllm_config)
         self.cfg = cfg = load_config()
         num_heads = get_num_attention_heads_from_layers(vllm_config, layer_names) or (
             vllm_config.model_config.get_num_attention_heads(vllm_config.parallel_config)
         )
-        self.gqa = num_heads // kv_cache_spec.num_kv_heads
-        self.use_triton = _use_triton(torch.device(device))
-        # Host slot mapping needs exact CPU sequence lengths, which async
-        # speculative decoding does not provide (see host_slots.py).
-        self.host_slots = vllm_config.speculative_config is None
+        self.num_heads = num_heads
+        d, bs = kv_cache_spec.head_size, kv_cache_spec.block_size
+        self.use_triton = _use_triton(torch.device(device)) and not (d & (d - 1) or bs & (bs - 1))
         self.check_host_slots = os.environ.get("ECHOKV_CHECK_HOST_SLOTS", "0") == "1"
         self.host_slot_steps = 0  # steps planned from the host mapping (tests read this)
-        bs = kv_cache_spec.block_size
         max_blocks = -(-vllm_config.model_config.max_model_len // bs)
         self.num_splits = max(1, min(-(-max_blocks // BLOCKS_PER_SPLIT), MAX_DECODE_SPLITS))
         self.residual_slots = _residual_slots(cfg, vllm_config)
@@ -281,10 +273,10 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
 
     def _attach(self) -> bool:
         """Bind every layer of this group to its KV cache and the shared state."""
-        if self._layers is None:
-            from vllm.config import get_layers_from_vllm_config
-            from vllm.model_executor.layers.attention_layer_base import AttentionLayerBase
+        from vllm.config import get_layers_from_vllm_config
+        from vllm.model_executor.layers.attention_layer_base import AttentionLayerBase
 
+        if self._layers is None:
             self._layers = list(
                 get_layers_from_vllm_config(self.vllm_config, AttentionLayerBase, self.layer_names).values()
             )
@@ -301,12 +293,23 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             cfg.kref_window, self.device,
         )
         self._impls = [layer.impl for layer in self._layers]
+        every = get_layers_from_vllm_config(self.vllm_config, AttentionLayerBase).values()
+        if sum(isinstance(getattr(x, "impl", None), EchoKVAttentionImpl) for x in every) != len(self._impls):
+            # Cache groups share vLLM's blocks, but each layer keeps its own chunk pool in them.
+            raise NotImplementedError("EchoKV does not support models with several KV cache groups")
         for impl, cache in zip(self._impls, caches):
             impl.bind(cache, self.shared)
         tail = self.cap * (4 + 3 * len(self._impls)) + 64
         self._staging = _Staging(self.cap, cfg.canary_max_q, 3 + cfg.k_group, tail, self.device)
         self._cache_ptr = caches[0].data_ptr()
         self._measure = self._pending = None
+        if self.use_triton and self.device.type == "cuda":
+            impl = self._impls[0]
+            tune_decode(
+                impl.store.layout, self.num_heads, impl.controller.bits, impl.store.only_int4, self.num_splits,
+                impl.stash.dtype, self.device,
+            )
+            warm_prefill(impl.store, self.num_heads, impl.scale, impl.stash.dtype)
         return True
 
     # -- canary -----------------------------------------------------------
@@ -351,11 +354,11 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         t = cm.num_actual_tokens
         bs = self.kv_cache_spec.block_size
         dummy = is_dummy_step(cm)
-        host = host_lens_and_slots(cm, bs) if self.host_slots else None
+        host = host_lens_and_slots(cm, bs)
         if host is not None:
             seq_lens_cpu, slots_cpu = host
             self.host_slot_steps += 1
-        if host is None and self.check_host_slots and self.host_slots and not dummy:
+        if host is None and self.check_host_slots and not dummy:
             raise AssertionError("ECHOKV_CHECK_HOST_SLOTS=1 but the host slot mapping is unavailable")
         if host is None or self.check_host_slots:
             # Device-to-host copies: each waits for the GPU to drain. Normal
@@ -368,24 +371,10 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         # Batch layout, vectorized over requests.
         qsl = cm.query_start_loc_cpu[: n + 1].numpy().astype(np.int64)
         lens = seq_lens_cpu.numpy().astype(np.int64)
-        qlen = np.diff(qsl)
-        live = (qlen > 0) & (lens > 0)
+        live = (np.diff(qsl) > 0) & (lens > 0)
         last_rows = (qsl[1:] - 1)[live]
         last_ctx = lens[live]
-        if (qlen <= 1).all():
-            # Decode-only (as CUDA graphs replay it): one decode entry per request,
-            # padding requests included with length 0.
-            d_idx = np.arange(n)
-        else:
-            d_idx = np.flatnonzero(live & (qlen == 1))
-        d_lens = np.where(qlen[d_idx] == 1, lens[d_idx], 0)
-        d_rows = np.minimum(qsl[:-1][d_idx], max(t - 1, 0))
-        prefill, gathers, g_start = [], [], 0
-        for r in np.flatnonzero(live & (qlen > 1)).tolist():
-            qs, qe, ctx = int(qsl[r]), int(qsl[r + 1]), int(lens[r])
-            prefill.append((qs, qe, ctx, g_start))
-            gathers.append((r, ctx))
-            g_start += ctx
+        (d_rows, d_idx, d_lens), prefill, prefill_reqs = split_batch(qsl, lens, t)
 
         attached = self._attach()
         write = canary_rows = None
@@ -411,29 +400,12 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 decode_rows, decode_reqs, decode_lens = decode
 
         dev = self.device
-        prefill_reqs = [r for r, _ in gathers]
-        prefill_tiles = prefill_dense = prefill_blk = prefill_off = None
-        if gathers and self.use_triton:
-            nqs = [qe - qs for qs, qe, _, _ in prefill]
-            if max(nqs) <= FUSED_MAX_CHUNK:
-                prefill_tiles = build_tiles(prefill, prefill_reqs, self.gqa, dev)
-            else:
-                ctxs = [ctx for _, _, ctx, _ in prefill]
-                q_rows = torch.cat([torch.arange(qs, qe) for qs, qe, _, _ in prefill])
-                cu_q = torch.tensor([0] + list(itertools.accumulate(nqs)), dtype=torch.int32)
-                cu_k = torch.tensor([0] + list(itertools.accumulate(ctxs)), dtype=torch.int32)
-                prefill_dense = (
-                    build_dequant_work(prefill, prefill_reqs, bs, dev),
-                    g_start,
-                    to_device(q_rows, dev),
-                    to_device(cu_q, dev),
-                    to_device(cu_k, dev),
-                    max(nqs),
-                    max(ctxs),
-                )
-        elif gathers:
+        prefill_dense = prefill_blk = prefill_off = None
+        if prefill and self.use_triton:
+            prefill_dense = dense_passes(prefill, prefill_reqs, bs, dev)
+        elif prefill:
             blks, offs = [], []
-            for r, ctx in gathers:
+            for r, (_, _, ctx, _) in zip(prefill_reqs, prefill):
                 pos = torch.arange(ctx, device=dev)
                 blks.append(cm.block_table_tensor[r, pos // bs].long())
                 offs.append(pos % bs)
@@ -454,7 +426,6 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             num_splits=self.num_splits,
             prefill=prefill,
             prefill_reqs=prefill_reqs,
-            prefill_tiles=prefill_tiles,
             prefill_dense=prefill_dense,
             prefill_blk=prefill_blk,
             prefill_off=prefill_off,
@@ -562,7 +533,21 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.residual = self.residual.to(dev)
         self.kref_buf = self.kref_buf.to(dev)
         self.stash = self.stash.to(dev)
-        self.store = TieredKVCache(layout, pages, residual=self.residual, shared=shared)
+        self.store = TieredKVCache(
+            layout, pages, residual=self.residual, shared=shared,
+            only_int4=self.cfg.controller.fixed_bits == 4 and self.cfg.mem_bits >= 4,
+        )
+
+    # vLLM resets this attribute on every impl when it frees a KV cache (the
+    # small one it profiles memory with). The store must go too: it views the
+    # freed cache and would keep its memory allocated.
+    @property
+    def _k_scale_cache(self) -> None:
+        return None
+
+    @_k_scale_cache.setter
+    def _k_scale_cache(self, _) -> None:
+        self.store = None
 
     # -- write path -------------------------------------------------------
 
@@ -606,13 +591,11 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.forward_calls += 1
         store = self.store
         if md.prefill:
-            # Triton: one fused kernel reading the tiered pages directly.
-            # PyTorch: one gather for all contexts, then SDPA per request.
             with record_function("echokv.prefill_attn"):
                 gather = None if md.prefill_blk is None else (md.prefill_blk, md.prefill_off)
                 prefill_attention(
                     store, query, output, md.prefill, md.prefill_reqs, md.block_table,
-                    self.scale, tiles=md.prefill_tiles, gather=gather, dense=md.prefill_dense,
+                    self.scale, gather=gather, dense=md.prefill_dense,
                 )
         if md.decode_rows is not None:
             with record_function("echokv.decode_attn"):
@@ -634,6 +617,16 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         if md.fire or _capturing(query):
             torch.index_select(query, 0, md.canary_rows, out=self.stash)
         return output
+
+
+def _check_supported(vllm_config) -> None:
+    """Refuse the features that would silently corrupt the cache."""
+    if vllm_config.speculative_config is not None:
+        # Rejected draft tokens rewrite positions, but a K group is quantized once.
+        raise NotImplementedError("EchoKV does not support speculative decoding")
+    if getattr(vllm_config, "kv_transfer_config", None) is not None:
+        # Connectors copy pages one by one; a page's codes can live in other pages.
+        raise NotImplementedError("EchoKV does not support KV transfer or offloading")
 
 
 def _capturing(t: torch.Tensor) -> bool:

@@ -1,116 +1,107 @@
 """Prefill (chunked-prefill) attention over a TieredKVCache.
 
 A prefill chunk's queries attend to the request's whole cached context,
-which the write path has already stored, this chunk included. Three paths:
+which the write path has already stored, this chunk included. Two paths:
 
-* dense (CUDA, the default): one Triton pass dequantizes every prefill
-  context into a packed bf16 buffer, then a single varlen flash-attention
-  call covers all prefill requests. Dequantization is linear in context
-  length.
-* fused (CUDA, tiny chunks only): the kernel below reads K/V straight from
-  the tiered pages and dequantizes tile by tile in registers. Every query
-  tile re-dequantizes the context, so it only wins when chunks are a few
-  dozen tokens.
+* dense (Triton): one kernel dequantizes every prefill context into a packed
+  buffer, then a single varlen flash-attention call covers all prefill
+  requests. Dequantization is linear in context length.
 * PyTorch (CPU / fallback): gather, dequantize, SDPA per request.
 
-Work is split into query tiles: up to ``BLOCK_M`` consecutive query tokens
-of one request, times the GQA group of query heads that share a KV head,
-padded to 64 rows. One program per (tile, KV head). Each row has its own
-causal limit (key position <= query position), so a chunk anywhere inside
-a long prompt is handled. ``build_tiles`` turns the step's prefill list
-into the tile table, once per step.
+A chunk of a few tokens does not need this: the backend hands its tokens to
+the decode kernel, one entry per token (see ``TAIL_CHUNK`` in host_slots.py).
+A prefill kernel that reads the quantized pages directly was tried and
+dropped: every query tile dequantizes the whole context again.
 """
 
 from __future__ import annotations
 
-import os
+import itertools
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.nn.attention.bias import causal_lower_right
 
 from echokv_vllm._util import to_device
-from echokv_vllm.kernels.decode import HAS_TRITON, _use_triton
+from echokv_vllm.kernels.common import HAS_TRITON, layout_consts
+from echokv_vllm.kernels.decode import _use_triton
 from echokv_vllm.tiered_cache import TieredKVCache
 
 if HAS_TRITON:
     import triton
     import triton.language as tl
 
-    from echokv_vllm.kernels.common import block_info, load_kv_tile
-
-# Query rows per program (tokens x padded GQA group). More rows reuse each
-# dequantized K/V tile for more queries; 128 fits ~100 KB of shared memory
-# (GB10). If a GPU rejects it, the launcher falls back to 64 once.
-ROWS = int(os.environ.get("ECHOKV_PREFILL_ROWS", "128"))
+    from echokv_vllm.kernels.common import block_header, load_codes, tile_rows
 
 
-def gqa_pad(gqa: int) -> int:
-    return 1 << (gqa - 1).bit_length()
+# Context tokens dequantized at once (256 MB of K and V at 8B). Requests that
+# share a long cached prefix each need their own dense copy, so a step's total
+# has no other bound.
+MAX_DENSE_TOKENS = 65536
 
 
-def block_m(gqa: int) -> int:
-    return max(1, ROWS // gqa_pad(gqa))
+class DensePrefill:
+    """Inputs of one dequantize + attention pass, built once per step for all layers.
 
-
-def build_tiles(prefill: list[tuple[int, int, int, int]], req_of: list[int], gqa: int, device) -> torch.Tensor:
-    """Tile table ``[n, 5]`` int32: (q_row0, n_tokens, q_pos0, ctx, request).
-
-    ``prefill`` holds (q_start, q_end, ctx, _) per prefill request, ``req_of``
-    the matching request index (row of the block table).
+    ``prefill`` holds (q_start, q_end, ctx, _) per request and ``req_of`` its
+    block-table row. Contexts are packed back to back in that order.
     """
-    bm = block_m(gqa)
-    rows = []
-    for (qs, qe, ctx, _), r in zip(prefill, req_of):
-        nq = qe - qs
-        pos0 = ctx - nq
-        for t0 in range(0, nq, bm):
-            rows.append((qs + t0, min(bm, nq - t0), pos0 + t0, ctx, r))
-    tiles = to_device(torch.tensor(rows, dtype=torch.int32).reshape(-1, 5), device)
-    tiles.block_m = bm  # host-side record of the tile size (checked without a sync)
-    return tiles
+
+    def __init__(self, prefill: list[tuple[int, int, int, int]], req_of: list[int], block_size: int, device) -> None:
+        nqs = [qe - qs for qs, qe, _, _ in prefill]
+        ctxs = [ctx for _, _, ctx, _ in prefill]
+        cu_q = np.array([0, *itertools.accumulate(nqs)], dtype=np.int32)
+        cu_k = np.array([0, *itertools.accumulate(ctxs)], dtype=np.int32)
+        # Dequantization work: (request, block index, dense row of the block's start, context length).
+        nb = -(-np.array(ctxs) // block_size)
+        bi = np.concatenate([np.arange(x) for x in nb])
+        work = np.stack(
+            [np.repeat(req_of, nb), bi, np.repeat(cu_k[:-1], nb) + bi * block_size, np.repeat(ctxs, nb)], 1
+        ).astype(np.int32)
+        flat = to_device(torch.from_numpy(np.concatenate([work.reshape(-1), cu_q, cu_k])), device)
+        w, n = work.size, len(prefill) + 1
+        self.work = flat[:w].view(-1, 4)
+        self.cu_q, self.cu_k = flat[w : w + n], flat[w + n :]
+        self.total_ctx = int(cu_k[-1])
+        self.max_q, self.max_k = max(nqs), max(ctxs)
+        # vLLM puts a step's prefills next to each other, so their query rows are
+        # normally one slice; anything else is gathered.
+        self.span = (prefill[0][0], prefill[-1][1])
+        self.rows = None
+        if any(a[1] != b[0] for a, b in itertools.pairwise(prefill)):
+            rows = np.concatenate([np.arange(qs, qe) for qs, qe, _, _ in prefill])
+            self.rows = to_device(torch.from_numpy(rows), device)
 
 
-FUSED_MAX_CHUNK = 64  # use the fused kernel only when every chunk is this short
+def dense_passes(prefill, req_of, block_size: int, device) -> list[DensePrefill]:
+    """A step's prefills, in passes of at most ``MAX_DENSE_TOKENS`` context tokens (or one request)."""
+    passes, start, total = [], 0, 0
+    for i, (_, _, ctx, _) in enumerate(prefill):
+        if i > start and total + ctx > MAX_DENSE_TOKENS:
+            passes.append((start, i))
+            start, total = i, 0
+        total += ctx
+    passes.append((start, len(prefill)))
+    return [DensePrefill(prefill[a:b], req_of[a:b], block_size, device) for a, b in passes]
 
 
-def build_dequant_work(prefill, req_of, block_size: int, device) -> torch.Tensor:
-    """Dequantize work list ``[n, 4]`` int32: (request, block index, dense row of block start, ctx).
-
-    Contexts are packed back to back in ``prefill`` order (entry 4 of each
-    prefill tuple is the context's start row in the dense buffer).
-    """
-    rows = []
-    for (_, _, ctx, g0), r in zip(prefill, req_of):
-        for bi in range(-(-ctx // block_size)):
-            rows.append((r, bi, g0 + bi * block_size, ctx))
-    return to_device(torch.tensor(rows, dtype=torch.int32).reshape(-1, 4), device)
-
-
-def dequant_dense(store, work, total_ctx: int, block_table, dtype) -> tuple[torch.Tensor, torch.Tensor]:
-    """Dense ``[total_ctx, H, D]`` K and V for the contexts in ``work``."""
+def dequant_dense(store, dense: DensePrefill, block_table, dtype) -> tuple[torch.Tensor, torch.Tensor]:
+    """Dense ``[total_ctx, H, D]`` K and V of the contexts in ``dense``."""
     L = store.layout
     h, d = L.num_kv_heads, L.head_size
-    k = torch.empty(total_ctx, h, d, device=store.device, dtype=dtype)
+    k = torch.empty(dense.total_ctx, h, d, device=store.device, dtype=dtype)
     v = torch.empty_like(k)
-    if work.numel() == 0:
-        return k, v
     res = store.res_k
-    _dequant_kernel[(work.shape[0], h)](
-        k, v, k.stride(0), k.stride(1),
-        work,
+    _dequant_kernel[(dense.work.shape[0], h)](
+        k, v,
+        dense.work,
         block_table, block_table.stride(0),
-        store.tag, store.tag.stride(0),
-        store.table, store.table.stride(0),
-        store.data, store.data.stride(0), store.data.stride(1),
-        store.k_scale, store.k_scale.stride(0), store.k_scale.stride(1), store.k_scale.stride(2),
-        store.k_min,
-        store.v_scale, store.v_scale.stride(0), store.v_scale.stride(1), store.v_scale.stride(2),
-        store.v_min,
+        store.pages, store.pages.stride(0),
         res, res.stride(0), res.stride(1), res.stride(2),
         store.block_res, store.res_group,
-        H=h, D=d, BS=L.block_size, KG=L.k_group, VG=L.v_group, KC=L.chunks_per_page,
-        TILE=min(32, L.block_size, L.k_group),
+        num_warps=4,
+        **layout_consts(store),
     )
     return k, v
 
@@ -130,17 +121,12 @@ def _flash_varlen():
     return flash_attn_varlen_func, get_flash_attn_version
 
 
-def prefill_attention_dense(store, query, output, prefill, block_table, softmax_scale, dense) -> bool:
-    """Dequantize all prefill contexts once, then one varlen flash-attention call.
-
-    ``dense`` holds the per-step inputs built by the metadata builder:
-    (work, total_ctx, q_rows, cu_q, cu_k, max_q, max_k). Returns False when
-    flash-attention is unavailable (caller falls back).
-    """
+def prefill_attention_dense(store, query, output, block_table, softmax_scale, dense: DensePrefill) -> None:
+    """Dequantize all prefill contexts once, then one varlen flash-attention call (SDPA without it)."""
+    k, v = dequant_dense(store, dense, block_table, query.dtype)
+    a, b = dense.span
+    q = query[a:b] if dense.rows is None else query[dense.rows]
     fa = _flash_varlen()
-    work, total_ctx, q_rows, cu_q, cu_k, max_q, max_k = dense
-    k, v = dequant_dense(store, work, total_ctx, block_table, query.dtype)
-    q = query[q_rows]
     if fa is not None and query.dtype in (torch.float16, torch.bfloat16):
         fn, version = fa
         kw = {}
@@ -148,12 +134,12 @@ def prefill_attention_dense(store, query, output, prefill, block_table, softmax_
         if ver is not None:
             kw["fa_version"] = ver
         out = fn(
-            q=q, k=k, v=v, cu_seqlens_q=cu_q, cu_seqlens_k=cu_k, max_seqlen_q=max_q,
-            max_seqlen_k=max_k, softmax_scale=softmax_scale, causal=True, **kw,
+            q=q, k=k, v=v, cu_seqlens_q=dense.cu_q, cu_seqlens_k=dense.cu_k, max_seqlen_q=dense.max_q,
+            max_seqlen_k=dense.max_k, softmax_scale=softmax_scale, causal=True, **kw,
         )
     else:
         out = torch.empty_like(q)
-        cq, ck = cu_q.tolist(), cu_k.tolist()
+        cq, ck = dense.cu_q.tolist(), dense.cu_k.tolist()
         for i in range(len(cq) - 1):
             nq, ctx = cq[i + 1] - cq[i], ck[i + 1] - ck[i]
             o = F.scaled_dot_product_attention(
@@ -163,8 +149,11 @@ def prefill_attention_dense(store, query, output, prefill, block_table, softmax_
                 attn_mask=causal_lower_right(nq, ctx), scale=softmax_scale, enable_gqa=True,
             )
             out[cq[i] : cq[i + 1]] = o.squeeze(0).transpose(0, 1)
-    output[q_rows] = out.to(output.dtype)
-    return True
+    out = out.view(out.shape[0], *output.shape[1:])
+    if dense.rows is None:
+        output[a:b] = out
+    else:
+        output[dense.rows] = out.to(output.dtype)
 
 
 def prefill_attention(
@@ -175,9 +164,8 @@ def prefill_attention(
     req_of: list[int],
     block_table: torch.Tensor,
     softmax_scale: float,
-    tiles: torch.Tensor | None = None,
     gather: tuple[torch.Tensor, torch.Tensor] | None = None,
-    dense: tuple | None = None,
+    dense: list[DensePrefill] | None = None,
 ) -> None:
     """Write attention for every prefill chunk into ``output [T, Hq, D]``.
 
@@ -186,23 +174,9 @@ def prefill_attention(
     """
     if not prefill:
         return
-    d = query.shape[-1]
     if dense is not None and _use_triton(query.device):
-        prefill_attention_dense(store, query, output, prefill, block_table, softmax_scale, dense)
-        return
-    if _use_triton(query.device) and d & (d - 1) == 0 and store.layout.block_size % 32 == 0:
-        gqa = query.shape[1] // store.layout.num_kv_heads
-        if tiles is None:
-            tiles = build_tiles(prefill, req_of, gqa, query.device)
-        try:
-            _prefill_triton(store, query, output, tiles, block_table, softmax_scale)
-        except triton.runtime.errors.OutOfResources:
-            global ROWS
-            if ROWS <= 64:
-                raise
-            ROWS = 64  # also used by build_tiles from now on
-            tiles = build_tiles(prefill, req_of, gqa, query.device)
-            _prefill_triton(store, query, output, tiles, block_table, softmax_scale)
+        for one in dense:
+            prefill_attention_dense(store, query, output, block_table, softmax_scale, one)
         return
     prefill_attention_torch(store, query, output, prefill, block_table, softmax_scale, gather, req_of)
 
@@ -239,171 +213,66 @@ def prefill_attention_torch(store, query, output, prefill, block_table, softmax_
 if HAS_TRITON:
 
     @triton.jit
-    def _prefill_kernel(
-        q_ptr, q_s0, q_s1,
-        o_ptr, o_s0, o_s1,
-        tiles_ptr,
-        bt_ptr, bt_s0,
-        tag_ptr, tag_s0,
-        table_ptr, table_s0,
-        data_ptr, data_s0, data_s1,
-        ks_ptr, ks_s0, ks_s1, ks_s2,
-        km_ptr,
-        vs_ptr, vs_s0, vs_s1, vs_s2,
-        vm_ptr,
-        res_ptr, res_s0, res_s1, res_s2,
-        block_res_ptr, res_group_ptr,
-        softmax_scale,
-        H: tl.constexpr,
-        GQA: tl.constexpr,
-        GQA_PAD: tl.constexpr,
-        BLOCK_M: tl.constexpr,
-        D: tl.constexpr,
-        BS: tl.constexpr,
-        KG: tl.constexpr,
-        VG: tl.constexpr,
-        KC: tl.constexpr,
-        TILE: tl.constexpr,
+    def _dequant_group(
+        k_dst, v_dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min, v_scale, v_min, valid, quantized,
+        T0: tl.constexpr, BITS: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
+        VG: tl.constexpr, KC: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
-        tile = tl.program_id(0)
-        h = tl.program_id(1)
-        q_row0 = tl.load(tiles_ptr + tile * 5 + 0)
-        n_tok = tl.load(tiles_ptr + tile * 5 + 1)
-        q_pos0 = tl.load(tiles_ptr + tile * 5 + 2)
-        ctx = tl.load(tiles_ptr + tile * 5 + 3)
-        req = tl.load(tiles_ptr + tile * 5 + 4)
-
-        M: tl.constexpr = BLOCK_M * GQA_PAD
-        offs_m = tl.arange(0, M)
-        tok = offs_m // GQA_PAD
-        grp_head = offs_m % GQA_PAD
-        row_ok = (tok < n_tok) & (grp_head < GQA)
-        head = h * GQA + grp_head
-        qpos = q_pos0 + tok
-        offs_d = tl.arange(0, D)
-        q = tl.load(
-            q_ptr + (q_row0 + tok)[:, None].to(tl.int64) * q_s0 + head[:, None] * q_s1 + offs_d[None, :],
-            mask=row_ok[:, None],
-            other=0.0,
-        ).to(tl.float16)
-
-        m_i = tl.full([M], float("-inf"), tl.float32)
-        l_i = tl.zeros([M], tl.float32)
-        acc = tl.zeros([M, D], tl.float32)
-
-        kv_end = tl.minimum(ctx, q_pos0 + n_tok)  # keys beyond the last query are masked anyway
-        for bi in range(0, tl.cdiv(kv_end, BS)):
-            blk = tl.load(bt_ptr + req.to(tl.int64) * bt_s0 + bi).to(tl.int64)
-            bits, tpc, side_bytes, head_off, byte_d, shift_d, mask_val, rslot, rgrp = block_info(
-                blk, h, tag_ptr, tag_s0, block_res_ptr, res_group_ptr, H, D, BS
-            )
-            for t0 in tl.static_range(0, BS, TILE):
-                k, v, offs_t, valid = load_kv_tile(
-                    blk, t0, kv_end - bi * BS, h,
-                    tpc, side_bytes, head_off, byte_d, shift_d, mask_val, rslot, rgrp,
-                    table_ptr, table_s0, data_ptr, data_s0, data_s1,
-                    ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                    vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr,
-                    res_ptr, res_s0, res_s1, res_s2,
-                    D, KG, VG, KC, TILE,
-                )
-                kpos = bi * BS + offs_t
-                s = tl.dot(q, tl.trans(k.to(tl.float16))) * softmax_scale
-                causal = valid[None, :] & (kpos[None, :] <= qpos[:, None])
-                s = tl.where(causal, s, float("-inf"))
-                m_new = tl.maximum(m_i, tl.max(s, axis=1))
-                m_safe = tl.where(m_new == float("-inf"), 0.0, m_new)
-                alpha = tl.exp(m_i - m_safe)
-                p = tl.exp(s - m_safe[:, None])
-                l_i = l_i * alpha + tl.sum(p, axis=1)
-                acc = acc * alpha[:, None] + tl.dot(p.to(tl.float16), v.to(tl.float16))
-                m_i = m_new
-
-        out = acc / tl.where(l_i == 0.0, 1.0, l_i)[:, None]
-        tl.store(
-            o_ptr + (q_row0 + tok)[:, None].to(tl.int64) * o_s0 + head[:, None] * o_s1 + offs_d[None, :],
-            out.to(o_ptr.dtype.element_ty),
-            mask=row_ok[:, None],
-        )
+        """Dequantize tokens ``[T0, T0 + KG)`` of a block (one K group) into ``k_dst`` / ``v_dst`` ``[KG, D]``."""
+        rows = tile_rows(PS, blk, id0, id1, id2, h, T0, KG, BITS, D, BS, KC, O_DATA, CB)
+        v = load_codes(pages_ptr, rows + CB // 2, D, BITS).to(tl.float32)
+        v = tl.reshape(v, [KG, D // VG, VG]) * v_scale[:, :, None] + v_min[:, :, None]
+        tl.store(v_dst, tl.reshape(v, [KG, D]).to(v_dst.dtype.element_ty), mask=valid[:, None])
+        if quantized:
+            k = load_codes(pages_ptr, rows, D, BITS).to(tl.float32) * k_scale[None, :] + k_min[None, :]
+            tl.store(k_dst, k.to(k_dst.dtype.element_ty), mask=valid[:, None])
 
     @triton.jit
     def _dequant_kernel(
-        k_out_ptr, v_out_ptr, out_s0, out_s1,
+        k_out_ptr, v_out_ptr,
         work_ptr,
         bt_ptr, bt_s0,
-        tag_ptr, tag_s0,
-        table_ptr, table_s0,
-        data_ptr, data_s0, data_s1,
-        ks_ptr, ks_s0, ks_s1, ks_s2,
-        km_ptr,
-        vs_ptr, vs_s0, vs_s1, vs_s2,
-        vm_ptr,
+        pages_ptr, PS,
         res_ptr, res_s0, res_s1, res_s2,
         block_res_ptr, res_group_ptr,
-        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
-        VG: tl.constexpr, KC: tl.constexpr, TILE: tl.constexpr,
+        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr,
+        O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
+        """One program per (context block, KV head); output is ``[token, H, D]``, contiguous."""
+        G: tl.constexpr = D // VG
         w = tl.program_id(0)
         h = tl.program_id(1)
-        req = tl.load(work_ptr + w * 4 + 0)
+        req = tl.load(work_ptr + w * 4 + 0).to(tl.int64)
         bi = tl.load(work_ptr + w * 4 + 1)
-        out_row0 = tl.load(work_ptr + w * 4 + 2).to(tl.int64)
+        row0 = tl.load(work_ptr + w * 4 + 2).to(tl.int64)
         ctx = tl.load(work_ptr + w * 4 + 3)
-        blk = tl.load(bt_ptr + req.to(tl.int64) * bt_s0 + bi).to(tl.int64)
-        bits, tpc, side_bytes, head_off, byte_d, shift_d, mask_val, rslot, rgrp = block_info(
-            blk, h, tag_ptr, tag_s0, block_res_ptr, res_group_ptr, H, D, BS
-        )
+        blk = tl.load(bt_ptr + req * bt_s0 + bi).to(tl.int64)
+        bits, id0, id1, id2 = block_header(pages_ptr, PS, blk)
+        stats = pages_ptr + blk * PS
+        rslot = tl.load(block_res_ptr + blk)
+        rgrp = tl.load(res_group_ptr + tl.maximum(rslot, 0))
         offs_d = tl.arange(0, D)
-        for t0 in tl.static_range(0, BS, TILE):
-            k, v, offs_t, valid = load_kv_tile(
-                blk, t0, ctx - bi * BS, h,
-                tpc, side_bytes, head_off, byte_d, shift_d, mask_val, rslot, rgrp,
-                table_ptr, table_s0, data_ptr, data_s0, data_s1,
-                ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr,
-                res_ptr, res_s0, res_s1, res_s2,
-                D, KG, VG, KC, TILE,
-            )
-            dst = (out_row0 + offs_t)[:, None] * out_s0 + h * out_s1 + offs_d[None, :]
-            tl.store(k_out_ptr + dst, k.to(k_out_ptr.dtype.element_ty), mask=valid[:, None])
-            tl.store(v_out_ptr + dst, v.to(v_out_ptr.dtype.element_ty), mask=valid[:, None])
-
-
-def _prefill_triton(store, query, output, tiles, block_table, softmax_scale):
-    L = store.layout
-    h = L.num_kv_heads
-    gqa = query.shape[1] // h
-    res = store.res_k
-    if tiles.numel() == 0:
-        return
-    bm = block_m(gqa)
-    if getattr(tiles, "block_m", bm) > bm:  # tiles built for a larger ROWS (fallback in progress)
-        raise triton.runtime.errors.OutOfResources(0, 0, "stale prefill tiles")
-    _prefill_kernel[(tiles.shape[0], h)](
-        query, query.stride(0), query.stride(1),
-        output, output.stride(0), output.stride(1),
-        tiles,
-        block_table, block_table.stride(0),
-        store.tag, store.tag.stride(0),
-        store.table, store.table.stride(0),
-        store.data, store.data.stride(0), store.data.stride(1),
-        store.k_scale, store.k_scale.stride(0), store.k_scale.stride(1), store.k_scale.stride(2),
-        store.k_min,
-        store.v_scale, store.v_scale.stride(0), store.v_scale.stride(1), store.v_scale.stride(2),
-        store.v_min,
-        res, res.stride(0), res.stride(1), res.stride(2),
-        store.block_res, store.res_group,
-        softmax_scale,
-        H=h,
-        GQA=gqa,
-        GQA_PAD=gqa_pad(gqa),
-        BLOCK_M=bm,
-        D=L.head_size,
-        BS=L.block_size,
-        KG=L.k_group,
-        VG=L.v_group,
-        KC=L.chunks_per_page,
-        TILE=min(32, L.block_size, L.k_group),
-        num_stages=1,
-        num_warps=8 if ROWS >= 128 else 4,
-    )
+        offs_p = tl.arange(0, KG)
+        for g in tl.static_range(0, BS // KG):
+            t = g * KG + offs_p
+            valid = t < ctx - bi * BS
+            dst = ((row0 + t) * H + h)[:, None] * D + offs_d[None, :]
+            kst = (g * H + h) * D + offs_d
+            k_scale = tl.load((stats + O_KS).to(tl.pointer_type(tl.float16)) + kst).to(tl.float32)
+            k_min = tl.load((stats + O_KM).to(tl.pointer_type(tl.float16)) + kst).to(tl.float32)
+            vst = (stats + O_V).to(tl.pointer_type(tl.float16)) + (h * BS + t)[:, None] * (2 * G)
+            v_scale = tl.load(vst + tl.arange(0, G)[None, :]).to(tl.float32)
+            v_min = tl.load(vst + G + tl.arange(0, G)[None, :]).to(tl.float32)
+            quantized = (rslot < 0) | (rgrp != g)
+            if bits == 4:
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 4, D, BS, KG, VG, KC, O_DATA, CB)
+            elif bits == 8:
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 8, D, BS, KG, VG, KC, O_DATA, CB)
+            else:
+                _dequant_group(k_out_ptr + dst, v_out_ptr + dst, pages_ptr, PS, blk, id0, id1, id2, h, k_scale, k_min,
+                               v_scale, v_min, valid, quantized, g * KG, 2, D, BS, KG, VG, KC, O_DATA, CB)
+            if not quantized:  # the block's open K group is still in full precision
+                k_res = tl.load(res_ptr + rslot * res_s0 + offs_p[:, None] * res_s1 + h * res_s2 + offs_d[None, :])
+                tl.store(k_out_ptr + dst, k_res.to(k_out_ptr.dtype.element_ty), mask=valid[:, None])

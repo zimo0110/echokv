@@ -152,11 +152,15 @@ def test_unsupported_vllm_features_are_refused():
     import pytest
 
     backend = pytest.importorskip("echokv_vllm.backend")
-    backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=None))
+    awake = SimpleNamespace(enable_sleep_mode=False)
+    backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=None, model_config=awake))
     with pytest.raises(NotImplementedError, match="speculative"):
-        backend._check_supported(SimpleNamespace(speculative_config=object(), kv_transfer_config=None))
+        backend._check_supported(SimpleNamespace(speculative_config=object(), kv_transfer_config=None, model_config=awake))
     with pytest.raises(NotImplementedError, match="KV transfer"):
-        backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=object()))
+        backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=object(), model_config=awake))
+    with pytest.raises(NotImplementedError, match="sleep"):
+        backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=None,
+                                                 model_config=SimpleNamespace(enable_sleep_mode=True)))
 
 
 def test_store_is_dropped_with_vllms_profiling_cache():

@@ -141,8 +141,8 @@ def test_priced_tiers_at_a_fractional_budget_in_vllm(tmp_path, graphs):
         pytest.skip("needs CUDA")
     out = tmp_path / "smoke.json"
     subprocess.run(
-        [sys.executable, str(DRIVER), "--mem-bits", "3", "--kv-cache-mib", "9", "--max-model-len", "512",
-         "--max-tokens", "280", "--out", str(out)] + (["--cudagraph", "--dtype", "bfloat16"] if graphs else []),
+        [sys.executable, str(DRIVER), "--mem-bits", "3", "--kv-cache-mib", "9", "--max-model-len", "640", "--block-size", "64",
+         "--ignore-eos", "--max-tokens", "440", "--out", str(out)] + (["--cudagraph", "--dtype", "bfloat16"] if graphs else []),
         check=True, cwd=tmp_path, env=dict(os.environ, ECHOKV_SCORES="generic", ECHOKV_CHECK_HOST_SLOTS="1"),
     )
     e = json.loads(out.read_text())["echokv"]

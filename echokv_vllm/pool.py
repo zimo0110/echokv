@@ -195,7 +195,8 @@ class ChunkPool:
         moves = np.flatnonzero(freed)
         moves = moves[np.argsort(price[moves], kind="stable")]
         total = np.cumsum(freed[moves])
-        goal = short + self.slack if total[-1] >= short + self.slack else short
+        spare = int(np.where(self.tag[:, old] > 2, NEXTRA[self.tag[:, old]], 0).sum()) - short  # beyond need, from stored blocks
+        goal = short + min(self.slack, max(spare, 0))
         dearest = price[moves[np.searchsorted(total, goal)]]
         self.price = float(dearest)
         # Moves cheaper than the last apply to their whole cell. The last ones (cells can tie) only as far

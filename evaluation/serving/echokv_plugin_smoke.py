@@ -38,6 +38,7 @@ def _engine_kwargs(args) -> dict:
         enforce_eager=not args.cudagraph,
         tensor_parallel_size=args.tp,
         kv_cache_memory_bytes=args.kv_cache_mib * 2**20,
+        block_size=args.block_size,
         enable_prefix_caching=False,
     )
     import torch
@@ -56,7 +57,7 @@ def run_child(args) -> None:
     from vllm import LLM, SamplingParams
 
     llm = LLM(**_engine_kwargs(args))
-    sp = SamplingParams(temperature=0.0, max_tokens=args.max_tokens, prompt_logprobs=0)
+    sp = SamplingParams(temperature=0.0, max_tokens=args.max_tokens, prompt_logprobs=0, ignore_eos=args.ignore_eos)
     if args.mode == "echokv":
         from echokv_vllm import control
 
@@ -114,6 +115,8 @@ def main() -> None:
     p.add_argument("--max-tokens", type=int, default=200)
     p.add_argument("--tp", type=int, default=1)
     p.add_argument("--kv-cache-mib", type=int, default=256)
+    p.add_argument("--block-size", type=int, help="default: vLLM's, which differs between CPU and GPU")
+    p.add_argument("--ignore-eos", action="store_true")
     p.add_argument("--tau0", type=float)
     p.add_argument("--interval", type=int)
     p.add_argument("--mem-bits", type=float)
@@ -136,6 +139,10 @@ def main() -> None:
                     str(args.tp), "--kv-cache-mib", str(args.kv_cache_mib)]
     if args.cudagraph:
         engine_flags.append("--cudagraph")
+    if args.block_size:
+        engine_flags += ["--block-size", str(args.block_size)]
+    if args.ignore_eos:
+        engine_flags.append("--ignore-eos")
     args.passthrough = engine_flags
     report = {"echokv": spawn(args, "echokv", args.out + ".echokv.tmp")}
     if args.fp_baseline:

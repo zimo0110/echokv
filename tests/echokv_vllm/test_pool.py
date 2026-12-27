@@ -125,10 +125,11 @@ def test_shared_block_counts_where_it_matters_most():
     assert pool.dist[[3, 5, 7]].tolist() == [2, 8, 6]
 
 
-def test_slack_never_starves_new_blocks():
+@pytest.mark.parametrize("slack", [10, 10_000])
+def test_slack_never_starves_new_blocks(slack):
     """Asking for slack must not lower more than stored blocks can give."""
     pool = make(4, None, priced=False)
-    pool.slack = 10_000
+    pool.slack = slack
     write(pool, np.arange(N), np.arange(N), N, want=8)
     assert pool.tag.mean() == 4 and pool.free == 0
 

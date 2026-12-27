@@ -650,6 +650,9 @@ def _check_supported(vllm_config) -> None:
     if getattr(vllm_config, "kv_transfer_config", None) is not None:
         # Connectors copy pages one by one; a page's codes can live in other pages.
         raise NotImplementedError("EchoKV does not support KV transfer or offloading")
+    if getattr(vllm_config.model_config, "enable_sleep_mode", False):
+        # Sleeping discards the cache, but the host would go on believing the blocks' chunk numbers.
+        raise NotImplementedError("EchoKV does not support sleep mode")
 
 
 def _capturing(t: torch.Tensor) -> bool:

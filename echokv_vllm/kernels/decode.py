@@ -24,15 +24,14 @@ import os
 import torch
 import torch.nn.functional as F
 
+from echokv_vllm.kernels.common import FP16_ONES, HAS_TRITON, layout_consts
 from echokv_vllm.tiered_cache import TieredKVCache
-
-from echokv_vllm.kernels.common import HAS_TRITON
 
 if HAS_TRITON:
     import triton
     import triton.language as tl
 
-    from echokv_vllm.kernels.common import block_meta, load_kv_tile_packed
+    from echokv_vllm.kernels.common import block_header, load_ones, tile_rows
 
 
 def _use_triton(device: torch.device) -> bool:
@@ -44,6 +43,14 @@ def _use_triton(device: torch.device) -> bool:
 # Minimum blocks per split. Small, so even ~1K-token sequences spread over
 # several programs; each split costs one fp32 partial row per query head.
 BLOCKS_PER_SPLIT = 4
+
+# Launch configs, one per kernel shape, chosen by kernels/tune.py on a GPU.
+DEFAULT_LAUNCH = dict(num_warps=2)
+LAUNCH: dict[tuple, dict] = {}
+
+
+def launch_key(layout, num_heads: int, only_int4: bool) -> tuple:
+    return (layout.num_kv_heads, num_heads, layout.head_size, layout.block_size, only_int4)
 
 
 def decode_attention(
@@ -137,70 +144,104 @@ def decode_attention_torch(
 if HAS_TRITON:
 
     @triton.jit
-    def _attend_block(
-        q16, m_i, l_i, acc,
-        blk, n_valid, h, rslot, rgrp, ids,
-        data_ptr, data_s0, data_s1,
-        ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-        vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr,
-        res_ptr, res_s0, res_s1, res_s2,
-        H: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr,
-        KC: tl.constexpr, TILE: tl.constexpr, BITS: tl.constexpr,
+    def _scan_block(
+        q, s_res, in_res, valid, m_i, l_i, acc, off_v,
+        pages_ptr, PS, blk, id0, id1, id2, h, ones,
+        BITS: tl.constexpr, H: tl.constexpr, GP: tl.constexpr, D: tl.constexpr, BS: tl.constexpr, KG: tl.constexpr,
+        VG: tl.constexpr, KC: tl.constexpr, O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr,
+        O_DATA: tl.constexpr, CB: tl.constexpr,
     ):
-        """Online-softmax update over one block of tier ``BITS``."""
-        # TILE tokens at a time keeps the K/V tiles within the shared
-        # memory of smaller GPUs (~100 KB on GB10/sm_12x vs 228 KB on H100).
-        for t0 in tl.static_range(0, BS, TILE):
-            k, v, valid = load_kv_tile_packed(
-                blk, t0, n_valid, h, rslot, rgrp, ids,
-                data_ptr, data_s0, data_s1,
-                ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr,
-                res_ptr, res_s0, res_s1, res_s2,
-                H, D, BS, KG, VG, KC, TILE, BITS,
-            )
-            # fp16 operands, fp32 accumulation: tensor cores, as in stock
-            # attention kernels (|q|, |k|, |v| are far inside fp16 range, p <= 1).
-            s = tl.dot(q16, tl.trans(k.to(tl.float16)))
-            s = tl.where(valid[None, :], s, float("-inf"))
-            m_new = tl.maximum(m_i, tl.max(s, axis=1))
-            # A tile can be fully masked while m_i is still -inf: keep exp() finite.
-            m_safe = tl.where(m_new == float("-inf"), 0.0, m_new)
-            alpha = tl.exp(m_i - m_safe)
-            p = tl.exp(s - m_safe[:, None])
-            l_i = l_i * alpha + tl.sum(p, axis=1)
-            acc = acc * alpha[:, None] + tl.dot(p.to(tl.float16), v.to(tl.float16))
-            m_i = m_new
-        return m_i, l_i, acc
+        """One block, stored at ``BITS``, folded into the running softmax ``(m_i, l_i, acc, off_v)``."""
+        G: tl.constexpr = D // VG  # V groups per token
+        NG: tl.constexpr = BS // KG  # K groups per block
+        KP: tl.constexpr = max(1, 16 // (GP * NG))
+        KM: tl.constexpr = KP * GP * NG
+        VP: tl.constexpr = max(1, 16 // (GP * G))
+        VM: tl.constexpr = VP * GP * G
+        WS: tl.constexpr = 16.0  # as in _decode_kernel
+        offs_d = tl.arange(0, D)
+        offs_t = tl.arange(0, BS)
+        offs_n = tl.arange(0, NG)
+        LEVELS: tl.constexpr = 1 << BITS
+        stats = pages_ptr + blk * PS
+
+        # Scores. K = min + scale * levels * (x - 1) with x = 1 + code / levels, and
+        # one scale and min per channel for a whole K group, so
+        #   q . K = (q * scale * LEVELS) . x + sum(q * min - q * scale * LEVELS),
+        # which needs no per-element dequantization. Each K group has its own rows
+        # of scaled queries; a token takes its score from its group's.
+        kst = (offs_n[:, None] * H + h) * D + offs_d[None, :]
+        k_scale = tl.load((stats + O_KS).to(tl.pointer_type(tl.float16)) + kst).to(tl.float32)
+        k_min = tl.load((stats + O_KM).to(tl.pointer_type(tl.float16)) + kst).to(tl.float32)
+        qs = (q[:, None, :] * (k_scale * LEVELS)[None, :, :]).to(tl.float16)  # [GP, NG, D]
+        # Subtract the rounded operand, so the 1s cancel exactly.
+        off_k = tl.sum(q[:, None, :] * k_min[None, :, :] - qs.to(tl.float32), axis=2)  # [GP, NG]
+        qs = tl.where((tl.arange(0, KP) == 0)[:, None, None, None], qs[None, :, :, :], 0.0).to(tl.float16)
+        qs = tl.reshape(qs, [KM, D])
+        rows = tile_rows(PS, blk, id0, id1, id2, h, 0, BS, BITS, D, BS, KC, O_DATA, CB)
+        s_pad = tl.dot(qs, tl.trans(load_ones(pages_ptr, rows, ones, D, BITS)))
+        s = tl.sum(tl.reshape(s_pad, [KP, GP, NG, BS]), axis=0) + off_k[:, :, None]
+        s = tl.sum(tl.where((offs_t[None, :] // KG == offs_n[:, None])[None, :, :], s, 0.0), axis=1)
+
+        s = tl.where(in_res[None, :], s_res, s)
+        s = tl.where(valid[None, :], s, float("-inf"))
+
+        # Online softmax.
+        m_new = tl.maximum(m_i, tl.max(s, axis=1))
+        alpha = tl.exp(m_i - m_new)
+        p = tl.exp(s - m_new[:, None])
+        l_i = l_i * alpha + tl.sum(p, axis=1)
+        m_i = m_new
+
+        # Values, the same way: V has one scale and min per token and group of
+        # VG channels, so the scale moves into the weights.
+        vst = (stats + O_V).to(tl.pointer_type(tl.float16)) + (h * BS + offs_t)[:, None] * (2 * G)
+        v_stats = tl.load(vst + tl.arange(0, 2 * G)[None, :], mask=valid[:, None], other=0.0).to(tl.float32)
+        v_stats = tl.reshape(v_stats, [BS, 2, G])
+        v_scale = tl.sum(tl.where((tl.arange(0, 2) == 0)[None, :, None], v_stats, 0.0), axis=1)
+        v_min = tl.sum(tl.where((tl.arange(0, 2) == 1)[None, :, None], v_stats, 0.0), axis=1)
+        v_range = tl.minimum(v_scale * (LEVELS * WS), 65504.0)  # fp16's largest: never inf
+        w = p[:, None, :] * tl.trans(v_range)[None, :, :]  # [GP, G, BS]
+        w16 = w.to(tl.float16)
+        off_v = off_v * alpha[:, None] + tl.sum(
+            p[:, None, :] * tl.trans(v_min)[None, :, :] - w16.to(tl.float32) * (1.0 / WS), axis=2
+        )
+        w_pad = tl.where((tl.arange(0, VP) == 0)[:, None, None, None], w16[None, :, :, :], 0.0).to(tl.float16)
+        w_pad = tl.reshape(w_pad, [VM, BS])
+        a_pad = tl.reshape(tl.broadcast_to(alpha[None, :, None], [VP, GP, G]), [VM])
+        acc = acc * a_pad[:, None]
+        acc = tl.dot(w_pad, load_ones(pages_ptr, rows + CB // 2, ones, D, BITS), acc)
+        return m_i, l_i, acc, off_v
 
     @triton.jit
     def _decode_kernel(
         q_ptr, q_s0, q_s1, q_rows_ptr,
         bt_ptr, bt_s0, bt_rows_ptr,
         lens_ptr,
-        tag_ptr, tag_s0,
-        table_ptr, table_s0,
-        data_ptr, data_s0, data_s1,
-        ks_ptr, ks_s0, ks_s1, ks_s2,
-        km_ptr,
-        vs_ptr, vs_s0, vs_s1, vs_s2,
-        vm_ptr,
+        pages_ptr, PS,
         res_ptr, res_s0, res_s1, res_s2,
         block_res_ptr, res_group_ptr,
         acc_ptr, ml_ptr,
         softmax_scale,
+        ones,
         num_splits,
         blocks_per_split,
-        H: tl.constexpr,
-        GQA: tl.constexpr,
-        QBLOCK: tl.constexpr,
-        D: tl.constexpr,
-        BS: tl.constexpr,
-        KG: tl.constexpr,
-        VG: tl.constexpr,
-        KC: tl.constexpr,
-        TILE: tl.constexpr,
+        H: tl.constexpr, GQA: tl.constexpr, GP: tl.constexpr, D: tl.constexpr,
+        BS: tl.constexpr, KG: tl.constexpr, VG: tl.constexpr, KC: tl.constexpr,
+        O_V: tl.constexpr, O_KS: tl.constexpr, O_KM: tl.constexpr, O_DATA: tl.constexpr, CB: tl.constexpr,
+        TIERS: tl.constexpr,
     ):
+        """``TIERS=4``: every block is INT4 (a pinned tier), so only that code is compiled; 0: any tier."""
+        G: tl.constexpr = D // VG  # V groups per token
+        NG: tl.constexpr = BS // KG  # K groups per block
+        # Rows of the two dot products, padded to the 16 that tensor cores need:
+        # (query head, K group) pairs for K, (query head, V group) pairs for V.
+        KP: tl.constexpr = max(1, 16 // (GP * NG))
+        KM: tl.constexpr = KP * GP * NG
+        VP: tl.constexpr = max(1, 16 // (GP * G))
+        VM: tl.constexpr = VP * GP * G
+        WS: tl.constexpr = 16.0  # keeps small softmax weights out of fp16's subnormals
+
         seq = tl.program_id(0)
         h = tl.program_id(1)
         split = tl.program_id(2)
@@ -215,56 +256,74 @@ if HAS_TRITON:
         q_row = tl.load(q_rows_ptr + seq).to(tl.int64)
         bt = bt_ptr + tl.load(bt_rows_ptr + seq).to(tl.int64) * bt_s0
 
-        offs_q = tl.arange(0, QBLOCK)
         offs_d = tl.arange(0, D)
-        q_mask = offs_q < GQA
+        offs_t = tl.arange(0, BS)
+        offs_g = tl.arange(0, G)
+        offs_n = tl.arange(0, NG)
+        heads = tl.arange(0, GP)
         q = tl.load(
-            q_ptr + q_row * q_s0 + (h * GQA + offs_q)[:, None] * q_s1 + offs_d[None, :],
-            mask=q_mask[:, None],
+            q_ptr + q_row * q_s0 + (h * GQA + heads)[:, None] * q_s1 + offs_d[None, :],
+            mask=(heads < GQA)[:, None],
             other=0.0,
-        ).to(tl.float32)
-        q16 = (q * softmax_scale).to(tl.float16)  # scores come out scaled
-        m_i = tl.full([QBLOCK], float("-inf"), tl.float32)
-        l_i = tl.zeros([QBLOCK], tl.float32)
-        acc = tl.zeros([QBLOCK, D], tl.float32)
+        ).to(tl.float32) * softmax_scale
+        m_i = tl.full([GP], float("-inf"), tl.float32)
+        l_i = tl.zeros([GP], tl.float32)
+        acc = tl.zeros([VM, D], tl.float32)  # sum of weight * scale * (1 + code / 2**bits)
+        off_v = tl.zeros([GP, G], tl.float32)  # the rest of V: sum of weight * min, less the 1s
+
+        # Only a sequence's last block can have an open K group: its keys are
+        # unquantized, in the residual. Their scores are computed here, once, to
+        # keep that tile out of the loop's registers.
+        s_res = tl.zeros([GP, BS], tl.float32)
+        rgrp = tl.full([], -1, tl.int64)
+        if b_end == n_blocks:
+            rslot = tl.load(block_res_ptr + tl.load(bt + n_blocks - 1).to(tl.int64))
+            if rslot >= 0:
+                rgrp = tl.load(res_group_ptr + rslot)
+                k_res = tl.load(
+                    res_ptr + rslot * res_s0 + (offs_t % KG)[:, None] * res_s1 + h * res_s2 + offs_d[None, :],
+                    mask=(offs_t // KG == rgrp)[:, None], other=0.0,
+                ).to(tl.float16)
+                q_pad = tl.where((tl.arange(0, KP * NG) == 0)[:, None, None], q[None, :, :], 0.0)
+                s_res = tl.dot(tl.reshape(q_pad, [KM, D]).to(tl.float16), tl.trans(k_res))
+                s_res = tl.sum(tl.reshape(s_res, [KP * NG, GP, BS]), axis=0)
 
         blk = tl.load(bt + b_start).to(tl.int64)
-        bits, rslot, rgrp, ids = block_meta(blk, tag_ptr, tag_s0, table_ptr, table_s0, block_res_ptr, res_group_ptr)
+        bits, id0, id1, id2 = block_header(pages_ptr, PS, blk)
         for bi in range(b_start, b_end):
-            # The next block's metadata now (block 0 past the end), so these
-            # dependent loads overlap this block's reads instead of preceding them.
+            # The next block's header now (block 0 past the end), so these
+            # dependent loads overlap this block's work instead of preceding it.
             blk_n = tl.load(bt + bi + 1, mask=bi + 1 < b_end, other=0).to(tl.int64)
-            bits_n, rslot_n, rgrp_n, ids_n = block_meta(
-                blk_n, tag_ptr, tag_s0, table_ptr, table_s0, block_res_ptr, res_group_ptr
-            )
-            n_valid = seq_len - bi * BS
-            if bits == 4:
-                m_i, l_i, acc = _attend_block(
-                    q16, m_i, l_i, acc, blk, n_valid, h, rslot, rgrp, ids,
-                    data_ptr, data_s0, data_s1, ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                    vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr, res_ptr, res_s0, res_s1, res_s2,
-                    H, D, BS, KG, VG, KC, TILE, 4,
+            bits_n, id0_n, id1_n, id2_n = block_header(pages_ptr, PS, blk_n)
+            valid = offs_t < seq_len - bi * BS
+            in_res = (bi == n_blocks - 1) & (offs_t // KG == rgrp)
+            if TIERS == 4 or bits == 4:
+                m_i, l_i, acc, off_v = _scan_block(
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
+                    4, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
                 )
             elif bits == 8:
-                m_i, l_i, acc = _attend_block(
-                    q16, m_i, l_i, acc, blk, n_valid, h, rslot, rgrp, ids,
-                    data_ptr, data_s0, data_s1, ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                    vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr, res_ptr, res_s0, res_s1, res_s2,
-                    H, D, BS, KG, VG, KC, TILE, 8,
+                m_i, l_i, acc, off_v = _scan_block(
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
+                    8, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
                 )
             else:
-                m_i, l_i, acc = _attend_block(
-                    q16, m_i, l_i, acc, blk, n_valid, h, rslot, rgrp, ids,
-                    data_ptr, data_s0, data_s1, ks_ptr, ks_s0, ks_s1, ks_s2, km_ptr,
-                    vs_ptr, vs_s0, vs_s1, vs_s2, vm_ptr, res_ptr, res_s0, res_s1, res_s2,
-                    H, D, BS, KG, VG, KC, TILE, 2,
+                m_i, l_i, acc, off_v = _scan_block(
+                    q, s_res, in_res, valid, m_i, l_i, acc, off_v, pages_ptr, PS, blk, id0, id1, id2, h, ones,
+                    2, H, GP, D, BS, KG, VG, KC, O_V, O_KS, O_KM, O_DATA, CB,
                 )
-            blk, bits, rslot, rgrp, ids = blk_n, bits_n, rslot_n, rgrp_n, ids_n
+            blk, bits, id0, id1, id2 = blk_n, bits_n, id0_n, id1_n, id2_n
 
-        out_row = (seq * (H * GQA) + h * GQA + offs_q) * num_splits + split
-        tl.store(acc_ptr + out_row[:, None] * D + offs_d[None, :], acc, mask=q_mask[:, None])
-        tl.store(ml_ptr + out_row * 2, m_i, mask=q_mask)
-        tl.store(ml_ptr + out_row * 2 + 1, l_i, mask=q_mask)
+        # Channel d belongs to V group d // VG: keep that row of each head.
+        a5 = tl.reshape(acc, [VP * GP, G, G, VG])
+        a5 = tl.where((offs_g[:, None] == offs_g[None, :])[None, :, :, None], a5, 0.0)
+        out = tl.reshape(tl.sum(a5, axis=1), [VP, GP, G, VG])
+        out = tl.sum(out, axis=0) * (1.0 / WS) + off_v[:, :, None]
+        out_row = (seq * (H * GQA) + h * GQA + heads) * num_splits + split
+        ok = heads < GQA
+        tl.store(acc_ptr + out_row[:, None] * D + offs_d[None, :], tl.reshape(out, [GP, D]), mask=ok[:, None])
+        tl.store(ml_ptr + out_row * 2, m_i, mask=ok)
+        tl.store(ml_ptr + out_row * 2 + 1, l_i, mask=ok)
 
     @triton.jit
     def _merge_kernel(
@@ -305,24 +364,6 @@ if HAS_TRITON:
         tl.store(o_ptr + o_row * o_s0 + head * o_s1 + offs_d, res.to(o_ptr.dtype.element_ty))
 
 
-if HAS_TRITON:
-    # Autotuned per GPU and shape on first use (CUDA only; the interpreter
-    # runs the plain kernel). Configs that exceed a GPU's shared memory are
-    # discarded by the autotuner. ECHOKV_AUTOTUNE=0 pins one config.
-    _decode_kernel_tuned = triton.autotune(
-        configs=[triton.Config({}, num_warps=w, num_stages=st) for w in (2, 4, 8) for st in (1, 2)],
-        key=["H", "GQA", "D", "BS", "TILE"],
-    )(_decode_kernel)
-
-
-def _autotune_enabled(device: torch.device) -> bool:
-    return (
-        device.type == "cuda"
-        and os.environ.get("TRITON_INTERPRET") != "1"
-        and os.environ.get("ECHOKV_AUTOTUNE", "1") == "1"
-    )
-
-
 def _decode_triton(store, query, block_table, seq_lens, softmax_scale, blocks_per_split,
                    q_rows=None, bt_rows=None, out=None, max_len=None, num_splits=None):
     L = store.layout
@@ -349,35 +390,24 @@ def _decode_triton(store, query, block_table, seq_lens, softmax_scale, blocks_pe
     acc = torch.empty(s, hq, num_splits, d, device=query.device, dtype=torch.float32)
     ml = torch.empty(s, hq, num_splits, 2, device=query.device, dtype=torch.float32)
     res = store.res_k
-    tuned = _autotune_enabled(query.device)
-    kernel = _decode_kernel_tuned if tuned else _decode_kernel
-    launch = {} if tuned else {"num_stages": 1}
-    kernel[(s, h, num_splits)](
+    launch = LAUNCH.get(launch_key(L, hq, store.only_int4), DEFAULT_LAUNCH)
+    _decode_kernel[(s, h, num_splits)](
         query, query.stride(0), query.stride(1), q_rows,
         block_table, block_table.stride(0), bt_rows,
         lens,
-        store.tag, store.tag.stride(0),
-        store.table, store.table.stride(0),
-        store.data, store.data.stride(0), store.data.stride(1),
-        store.k_scale, store.k_scale.stride(0), store.k_scale.stride(1), store.k_scale.stride(2),
-        store.k_min,
-        store.v_scale, store.v_scale.stride(0), store.v_scale.stride(1), store.v_scale.stride(2),
-        store.v_min,
+        store.pages, store.pages.stride(0),
         res, res.stride(0), res.stride(1), res.stride(2),
         store.block_res, store.res_group,
         acc, ml,
         softmax_scale,
+        FP16_ONES,
         num_splits,
         blocks_per_split,
-        H=h,
         GQA=gqa,
-        QBLOCK=max(16, triton.next_power_of_2(gqa)),
-        D=d,
-        BS=L.block_size,
-        KG=L.k_group,
-        VG=L.v_group,
-        KC=L.chunks_per_page,
-        TILE=min(32, L.block_size, L.k_group),
+        GP=triton.next_power_of_2(gqa),
+        TIERS=4 if store.only_int4 else 0,
+        num_stages=1,
+        **layout_consts(store),
         **launch,
     )
     _merge_kernel[(s, hq)](

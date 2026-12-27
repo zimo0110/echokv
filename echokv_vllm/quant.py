@@ -96,25 +96,28 @@ def fake_quant_channels(k: torch.Tensor, bits: int, group: int) -> torch.Tensor:
     return out
 
 
-def pack(codes: torch.Tensor, bits: int) -> torch.Tensor:
-    """Pack uint8 codes ``[..., D]`` into ``[..., D * bits // 8]`` bytes.
+def _bit_positions(bits: int, device) -> torch.Tensor:
+    """Bit of each of a 32-bit word's ``32 // bits`` codes.
 
-    Little-endian within a byte: element ``i`` of a byte occupies bits
-    ``[i * bits, (i + 1) * bits)``.
+    Codes ``2j`` and ``2j + 1`` sit ``16`` bits apart, at bit ``j * bits`` of
+    the word's low and high halves. One shift and one mask then turn a word
+    into two adjacent 16-bit values, which is how the read kernels unpack.
     """
-    if bits == 8:
-        return codes
-    per = 8 // bits
-    c = codes.reshape(*codes.shape[:-1], codes.shape[-1] // per, per).to(torch.int32)
-    shifts = torch.arange(per, device=codes.device, dtype=torch.int32) * bits
-    return (c << shifts).sum(dim=-1).to(torch.uint8)
+    i = torch.arange(32 // bits, device=device)
+    return (i // 2) * bits + (i % 2) * 16
+
+
+def pack(codes: torch.Tensor, bits: int) -> torch.Tensor:
+    """Pack uint8 codes ``[..., D]`` into ``[..., D * bits // 8]`` bytes (little-endian 32-bit words)."""
+    n = 32 // bits
+    c = codes.reshape(*codes.shape[:-1], codes.shape[-1] // n, n).long()
+    words = (c << _bit_positions(bits, codes.device)).sum(dim=-1)
+    return ((words.unsqueeze(-1) >> (torch.arange(4, device=codes.device) * 8)) & 255).to(torch.uint8).flatten(-2)
 
 
 def unpack(packed: torch.Tensor, bits: int) -> torch.Tensor:
     """Inverse of ``pack``; returns uint8 codes ``[..., n * 8 // bits]``."""
-    if bits == 8:
-        return packed
-    per = 8 // bits
-    shifts = torch.arange(per, device=packed.device, dtype=torch.int32) * bits
-    c = (packed.to(torch.int32).unsqueeze(-1) >> shifts) & ((1 << bits) - 1)
-    return c.reshape(*packed.shape[:-1], packed.shape[-1] * per).to(torch.uint8)
+    b = packed.reshape(*packed.shape[:-1], packed.shape[-1] // 4, 4).long()
+    words = (b << (torch.arange(4, device=packed.device) * 8)).sum(dim=-1)
+    c = (words.unsqueeze(-1) >> _bit_positions(bits, packed.device)) & ((1 << bits) - 1)
+    return c.to(torch.uint8).flatten(-2)

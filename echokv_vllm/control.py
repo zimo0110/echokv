@@ -91,6 +91,8 @@ def set_tier_vector(model: torch.nn.Module, bits: list[int] | int) -> int:
     vec = [bits] * len(layers) if isinstance(bits, int) else list(bits)
     if len(vec) != len(layers):
         raise ValueError(f"got {len(vec)} tiers for {len(layers)} layers")
+    if any(impl.controller.params.fixed_bits is not None for _, impl in layers):
+        raise ValueError("ECHOKV_FIXED_BITS pins the tiers (the decode kernel is compiled for them)")
     for (_, impl), b in zip(layers, vec):
         if b not in SUPPORTED_BITS:
             raise ValueError(f"unsupported tier {b}")

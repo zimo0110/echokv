@@ -9,6 +9,8 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
     ECHOKV_INIT_BITS        starting tier for every layer (default: highest tier
                             the budget gives every block, i.e. 8, 4, 4, 2 for
                             budgets 8, 6, 4, 2)
+    ECHOKV_MAX_BITS         highest tier the controller may pick (default: 8 for budgets 8
+                            and 6, else the budget: more would demote live blocks to INT2)
     ECHOKV_FIXED_BITS       pin every layer to this tier, controller off (static baselines)
     ECHOKV_FROZEN           1 to keep tiers fixed while the canary keeps measuring
     ECHOKV_TAU0             per-layer canary KL budget (default 0.01)
@@ -25,7 +27,8 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
 
 Read elsewhere: ECHOKV_CUDAGRAPH=0 keeps attention out of full CUDA graphs
 (backend.py), ECHOKV_CHECK_HOST_SLOTS=1 checks the host slot mapping every
-step (backend.py), ECHOKV_AUTOTUNE=0 pins the decode kernel's launch config.
+step (backend.py), ECHOKV_AUTOTUNE=0 skips timing the decode kernel's launch
+configs at startup (kernels/tune.py).
 """
 
 from __future__ import annotations
@@ -71,8 +74,9 @@ def load_config() -> EchoKVConfig:
         init_bits=_get("ECHOKV_INIT_BITS", default_init_bits(mem_bits), int),
         fixed_bits=fixed,
         frozen=_get("ECHOKV_FROZEN", "0", str) == "1",
+        max_bits=_get("ECHOKV_MAX_BITS", 8 if mem_bits >= 6 else mem_bits, int),
     )
-    for name, b in (("ECHOKV_INIT_BITS", params.init_bits), ("ECHOKV_FIXED_BITS", fixed)):
+    for name, b in (("ECHOKV_INIT_BITS", params.init_bits), ("ECHOKV_FIXED_BITS", fixed), ("ECHOKV_MAX_BITS", params.max_bits)):
         if b is not None and b not in SUPPORTED_BITS:
             raise ValueError(f"{name} must be one of {SUPPORTED_BITS}, got {b}")
     cfg = EchoKVConfig(

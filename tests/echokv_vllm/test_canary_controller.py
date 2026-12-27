@@ -106,3 +106,41 @@ def test_config_rejects_k_groups_the_kernels_cannot_tile(monkeypatch):
             load_config()
     monkeypatch.setenv("ECHOKV_K_GROUP", "16")
     assert load_config().k_group == 16
+
+
+def test_controller_stays_within_the_budgets_tier(monkeypatch):
+    """INT8 blocks under a 4-bit budget would demote other live blocks to INT2."""
+    from echokv_vllm.config import load_config
+
+    c = make(alpha=1.0, init_bits=4, max_bits=4)
+    c.observe({2: 9.0, 4: 9.0, 8: 9.0}, ctx_len=100)
+    assert c.bits == 4
+    for var in ("ECHOKV_INIT_BITS", "ECHOKV_FIXED_BITS", "ECHOKV_MAX_BITS"):
+        monkeypatch.delenv(var, raising=False)
+    for budget, top in ((2, 2), (4, 4), (6, 8), (8, 8)):
+        monkeypatch.setenv("ECHOKV_MEM_BITS", str(budget))
+        assert load_config().controller.max_bits == top
+
+
+def test_unsupported_vllm_features_are_refused():
+    from types import SimpleNamespace
+
+    import pytest
+
+    backend = pytest.importorskip("echokv_vllm.backend")
+    backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=None))
+    with pytest.raises(NotImplementedError, match="speculative"):
+        backend._check_supported(SimpleNamespace(speculative_config=object(), kv_transfer_config=None))
+    with pytest.raises(NotImplementedError, match="KV transfer"):
+        backend._check_supported(SimpleNamespace(speculative_config=None, kv_transfer_config=object()))
+
+
+def test_store_is_dropped_with_vllms_profiling_cache():
+    import pytest
+
+    backend = pytest.importorskip("echokv_vllm.backend")
+    impl = backend.EchoKVAttentionImpl.__new__(backend.EchoKVAttentionImpl)
+    impl.store = object()
+    assert hasattr(impl, "_k_scale_cache")  # vLLM's cleanup checks this, then assigns None
+    impl._k_scale_cache = None
+    assert impl.store is None

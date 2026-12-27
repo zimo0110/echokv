@@ -31,6 +31,8 @@
 #             EchoKV's cache holds (16 prefixes) and one both hold (5)                ~12 min
 #   quality   WikiText perplexity at 2K and 8K context: stock, INT8, INT4              ~9 min
 #             (TAUS="0.003 0.01" LIVE_BITS=6 adds the live controller)
+#   tasks     GSM8K with 4K-token prompts, 8K retrieval and drift from stock on real text,
+#             all with a full cache (TASKS sets the configs)                         ~5 min per config
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k and
 # latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
@@ -43,7 +45,7 @@ cd "$(dirname "$0")/.."
 
 MODEL=${MODEL:-unsloth/Llama-3.1-8B-Instruct}  # ungated mirror, no token needed
 KV=${KV_GIB:-8}
-STEPS=${STEPS:-setup check kernel mixed pressure profile short out1k out8k latency cap7 prefix quality}
+STEPS=${STEPS:-setup check kernel mixed pressure profile short out1k out8k latency cap7 prefix quality tasks}
 OUT=${OUT:-results/echokv_gpu/$(date +%Y%m%d_%H%M%S)_$(basename "$MODEL")}
 # PY=... uses a Python that already has vLLM + this plugin (scripts/modal_bench_h100.py does).
 OWN_PY=${PY:-}
@@ -51,6 +53,7 @@ PY=${PY:-.venv-gpu/bin/python}
 BASELINE=0cb1619  # main, round 7
 read -ra CONFIGS <<< "${CONFIGS:-stock echokv-int4}"
 read -ra PRESSURE <<< "${PRESSURE:-stock echokv-int4 echokv-shrink-mem6}"
+read -ra TASKS <<< "${TASKS:-stock echokv-int4 echokv-4bit echokv-3bit}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
 export ECHOKV_GPU_UTIL=${ECHOKV_GPU_UTIL:-0.7} VLLM_ALLOW_INSECURE_SERIALIZATION=1
@@ -112,11 +115,12 @@ unit_tests() {  # independent parts, side by side
   return $ok
 }
 e2e_tests() {  # separate small engines side by side; correctness only, nothing is timed
-  local pids=() names=(live replay matches full_eager full_graphs policy) ok=0 i
+  local pids=() names=(live replay matches full_eager full_graphs policy priced_eager priced_graphs) ok=0 i
   local tests=(test_live_mixed_tiers_in_vllm test_decode_steps_replay_cuda_graphs test_cuda_graph_decode_matches_eager
-    'test_full_cache_shrinks_old_blocks_in_vllm[False]' 'test_full_cache_shrinks_old_blocks_in_vllm[True]' test_policy_picks_shrinks_in_vllm)
+    'test_full_cache_shrinks_old_blocks_in_vllm[False]' 'test_full_cache_shrinks_old_blocks_in_vllm[True]' test_policy_picks_shrinks_in_vllm
+    'test_priced_tiers_at_a_fractional_budget_in_vllm[False]' 'test_priced_tiers_at_a_fractional_budget_in_vllm[True]')
   for i in "${!tests[@]}"; do
-    ECHOKV_GPU_UTIL=0.15 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_vllm_e2e.py::${tests[$i]}" \
+    ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_vllm_e2e.py::${tests[$i]}" \
       > "$OUT/e2e_${names[$i]}.txt" 2>&1 & pids+=($!)
   done
   for i in "${!pids[@]}"; do wait "${pids[$i]}" || { ok=1; echo "FAILED: ${tests[$i]}"; }; done
@@ -159,15 +163,7 @@ want short && tput tput_1k_256 256 1024 256 stock echokv-int4 echokv-live-mem4
 want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
 
-if want pressure; then
-  tput tput_pressure 256 1024 1024 "${PRESSURE[@]}"
-  # Put an older echokv_vllm/ here to time its shrinking on the same workload.
-  if [ -d .baseline/pre_shrink/echokv_vllm ]; then
-    PYTHONPATH="$PWD/.baseline/pre_shrink" tput tput_pressure_old 256 1024 1024 echokv-shrink-mem6
-  else
-    echo "no .baseline/pre_shrink/echokv_vllm: skipping the old shrinking"
-  fi
-fi
+want pressure && tput tput_pressure 256 1024 1024 "${PRESSURE[@]}"
 
 serve() {  # serve <name> <extra args...>
   local name=$1; shift
@@ -185,6 +181,9 @@ if want quality; then
   run quality_2k q --passages 32 --passage-tokens 2048 --out "$OUT/quality_2k.json"
   run quality_8k q --passages 16 --passage-tokens 8192 --join-articles --out "$OUT/quality_8k.json"
 fi
+
+want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$MODEL" --kv-cache-gib "$KV" \
+  --configs "${TASKS[@]}" --out "$OUT/tasks.json"
 
 $PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
 if [ ${#FAILED[@]} -gt 0 ]; then

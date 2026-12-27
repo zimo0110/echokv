@@ -10,6 +10,9 @@ so blocks are chosen, shrunk and reused all the time, as in a busy server. Three
              passage, from the top 20 tokens (the rest counts as one). Only the end of a prompt is scored
              because the priced tiers assume the reader is there.
 
+Retrieval and drift requests answer in a few tokens and would never fill the cache by themselves, so they
+are mixed with "fillers": random prompts of the same length that keep generating.
+
     python evaluation/serving/echokv_task_quality.py --configs stock echokv-int4 echokv-3bit --out quality.json
 """
 
@@ -116,17 +119,30 @@ def child(args) -> None:
         res["gsm8k"] = {"accuracy": float(np.mean(right)), "right": right, "wall_s": wall,
                         "req_s": len(data) / wall, "output_tok_s": sum(len(o.outputs[0].token_ids) for o in outs) / wall}
         state("gsm8k")
+    rng = random.Random(0)
+
+    def under_load(jobs):
+        """Run (prompt, params) jobs scattered among the fillers; returns the jobs' outputs in order."""
+        fill = [([rng.randrange(100, 30000) for _ in range(args.context)],
+                 SamplingParams(temperature=0, max_tokens=rng.randrange(64, 512), ignore_eos=True)) for _ in range(args.fillers)]
+        lead = min(len(fill), args.lead_fillers)  # these go first, so that the cache is full before the first job
+        order = [(None, f) for f in fill[lead:]] + list(enumerate(jobs))
+        rng.shuffle(order)
+        order = [(None, f) for f in fill[:lead]] + order
+        outs = llm.generate([{"prompt_token_ids": p} for _, (p, _) in order], [sp for _, (_, sp) in order])
+        done = {i: o for (i, _), o in zip(order, outs)}
+        return [done[i] for i in range(len(jobs))]
+
     if args.retrieval:
         data = retrieval_prompts(tok, args.retrieval, args.context)
-        outs = llm.generate([{"prompt_token_ids": p} for p, _ in data],
-                            [SamplingParams(temperature=0, max_tokens=len(a), ignore_eos=True) for _, a in data])
+        outs = under_load([(p, SamplingParams(temperature=0, max_tokens=len(a), ignore_eos=True)) for p, a in data])
         right = [list(o.outputs[0].token_ids) == a for o, (_, a) in zip(outs, data)]
         res["retrieval"] = {"accuracy": float(np.mean(right)), "right": right}
         state("retrieval")
     if args.passages:
         texts = passages(tok, args.passages, args.context)
-        outs = llm.generate([{"prompt_token_ids": p} for p in texts],
-                            SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=TOP, detokenize=False))
+        sp = SamplingParams(temperature=0, max_tokens=1, prompt_logprobs=TOP, detokenize=False)
+        outs = under_load([(p, sp) for p in texts])
         res["drift"] = {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.prompt_logprobs[-256:]] for o in outs],
                         "tokens": [p[-256:] for p in texts]}
         state("drift")
@@ -196,6 +212,8 @@ def main() -> None:
     p.add_argument("--shot-tokens", type=int, default=4000, help="worked examples before each question")
     p.add_argument("--retrieval", type=int, default=32, help="needle and lookup requests each")
     p.add_argument("--passages", type=int, default=32)
+    p.add_argument("--fillers", type=int, default=64, help="extra requests that keep the cache full, per measurement")
+    p.add_argument("--lead-fillers", type=int, default=32, help="how many of them start first")
     p.add_argument("--context", type=int, default=8192, help="tokens per retrieval prompt and passage")
     p.add_argument("--enforce-eager", action="store_true")
     p.add_argument("--out", default="echokv_task_quality.json")

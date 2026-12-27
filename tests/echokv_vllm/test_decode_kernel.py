@@ -101,7 +101,7 @@ def test_triton_kernel_matches_reference(case, splits):
         # The kernel's dot products take fp16 operands (fp32 accumulation).
         torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3)
     assert store.residual_free < store.res_k.shape[0]  # residual path exercised
-    assert len(set(store.tier_histogram()[b] > 0 for b in (2, 4, 8))) >= 1
+    assert len({int(b) for b in store.tag if b > 0}) >= 2  # tiers really are mixed
 
 
 @pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")

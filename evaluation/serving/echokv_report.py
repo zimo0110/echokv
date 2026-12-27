@@ -47,18 +47,15 @@ def kernels(out: str) -> None:
 
 
 def throughput(out: str) -> None:
-    rows, stock = [], {}
-    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_pressure", "tput_pressure_old"):
+    rows = []
+    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_pressure"):
         d = load(out, name)
         if not d:
             continue
         a, res = d["args"], d["results"]
         work = f"{a['num_prompts']} x ({a['input_len']} in, {a['output_len']} out)"
-        base = res.get("stock") or (stock.get(work, {}) if name == "tput_pressure_old" else {})
-        stock[work] = base
+        base = res.get("stock") or {}
         for cfg, r in res.items():
-            if name == "tput_pressure_old":
-                cfg += " (old shrinking)"
             if "error" in r:
                 rows.append([work, cfg, "FAILED", "", "", ""])
                 continue
@@ -129,6 +126,14 @@ def quality(out: str) -> None:
         table("WikiText NLL (nats per token; lower is better)", ["context", "config", "NLL", "vs stock"], rows)
 
 
+def tasks(out: str) -> None:
+    d = load(out, "tasks")
+    if d:
+        from echokv_task_quality import report
+
+        print("\n## Answers with a full cache\n\n" + report(d["results"]))
+
+
 def main() -> None:
     out = sys.argv[1]
     print(f"# EchoKV vs stock vLLM: {os.path.basename(os.path.normpath(out))}")
@@ -137,7 +142,7 @@ def main() -> None:
         if os.path.exists(path):
             with open(path) as f:
                 print("\n```\n" + f.read().strip() + "\n```")
-    for section in (kernels, throughput, serving, profile, quality):
+    for section in (kernels, throughput, serving, profile, quality, tasks):
         section(out)
 
 

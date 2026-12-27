@@ -257,6 +257,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         d, bs = kv_cache_spec.head_size, kv_cache_spec.block_size
         self.use_triton = _use_triton(torch.device(device)) and not (d & (d - 1) or bs & (bs - 1))
         self.check_host_slots = os.environ.get("ECHOKV_CHECK_HOST_SLOTS", "0") == "1"
+        self.prefix_caching = bool(vllm_config.cache_config.enable_prefix_caching)
+        self.idle_steps = vllm_config.parallel_config.pipeline_parallel_size - 1
         self.host_slot_steps = 0  # steps planned from the host mapping (tests read this)
         max_blocks = -(-vllm_config.model_config.max_model_len // bs)
         self.num_splits = max(1, min(-(-max_blocks // BLOCKS_PER_SPLIT), MAX_DECODE_SPLITS))
@@ -345,11 +347,12 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         stores = make_stores(
             layout, buf, n, [impl.residual for impl in self._impls], self.shared,
             only_int4=cfg.controller.fixed_bits == 4 and cfg.mem_bits >= 4,
-            scores=load_scores(cfg.scores, len(caches), bs), priced=cfg.priced,
+            scores=load_scores(cfg.scores, len(caches), bs), priced=cfg.priced, reuse=self.prefix_caching,
         )
         for impl, store in zip(self._impls, stores):
             impl.store = store
         stores[0].pool.policy = self._impls[0].shrink_policy
+        stores[0].pool.idle_steps = self.idle_steps
 
     # -- canary -----------------------------------------------------------
 
@@ -440,6 +443,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 live = live_blocks_of(cm, bs, lens)
                 if self._step % REFRESH_STEPS == 0:
                     pool.refresh(*live())
+                    if pool.priced:
+                        pool.quote()
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
             write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live)
             if d_idx.size:

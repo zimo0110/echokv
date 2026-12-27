@@ -61,6 +61,8 @@ def run_child(args) -> None:
     if args.mode == "echokv":
         from echokv_vllm import control
 
+        # With CUDA graphs, vLLM's own warmup leaves a small cache full of blocks that look in use.
+        llm.generate(["Hello"], SamplingParams(temperature=0.0, max_tokens=24, ignore_eos=True))
         llm.apply_model(control.reset_counters)  # count forwards of this run only
     t = time.time()
     outs = llm.generate(PROMPTS, sp)

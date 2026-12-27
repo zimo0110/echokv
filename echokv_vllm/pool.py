@@ -8,8 +8,9 @@ a lot, and the budget can be any average number of bits.
 estimated damage ``score * (noise(new) - noise(old))``. Each move therefore has a price, damage per
 chunk, and the cheapest moves are taken until enough is free. Blocks being opened take part in
 the same sale: if their own precision is the cheapest thing to give up, they simply open lower.
-The last price paid is remembered. With ``priced=True`` it also sets the tier new blocks
-open at, so in a steady state blocks are written at the tier they will keep.
+With ``priced=True`` the current price also sets the tier new blocks open at, so in a steady state
+blocks are written at the tier they will keep. The current price is that of the last sale, renewed every
+few steps (``quote``): a price that outlived the blocks it came from would keep precision out of an empty cache.
 
 Scores come from ``scores.py``: per layer, the first block of a request and then by distance from
 the request's end. The backend tells the pool where blocks sit (``place``, ``refresh``).
@@ -28,13 +29,13 @@ from echokv_vllm.write_plan import SharedState
 # Pool chunks a block of each tier needs beyond its own first one, indexed by bits (0: never opened).
 NEXTRA = np.array([0, 0, 0, 0, 1, 0, 0, 0, 3])
 
-IDLE_STEPS = 64  # a block unseen for this many steps belongs to a finished request
-IDLE_SCORE = 0.1  # ... and is worth this much less: only a prefix-cache hit would read it
+IDLE_SCORE = 0.1  # value of a finished request's block: only a prefix-cache hit would read it
+DEAD_SCORE = 1e-9  # without prefix caching nothing will
 
 
 class ChunkPool:
     def __init__(self, shared: SharedState, layers: int, size: int, scores: np.ndarray | None = None,
-                 priced: bool = False) -> None:
+                 priced: bool = False, reuse: bool = True) -> None:
         n = shared.num_blocks
         self.shared, self.layers, self.size, self.priced = shared, layers, size, priced
         self._stack = np.arange(size, dtype=np.int32)[::-1].copy()  # free chunk ids are _stack[:free]
@@ -48,7 +49,11 @@ class ChunkPool:
         self.first = np.zeros(n, dtype=bool)
         self.dist = np.ones(n, dtype=np.int64)
         self.seen = np.zeros(n, dtype=np.int64)
-        self._tracking = False
+        self._refreshed = 0  # step of the last look at all blocks in use
+        # vLLM puts every running request in every step, so a block missing from the batch belongs to a
+        # finished one. With pipeline parallelism the running requests take turns: allow for as many steps.
+        self.idle_steps = 0
+        self.reuse = reuse  # can a finished request's blocks be read again (prefix caching)?
         self.set_scores(load_scores("generic", layers, shared.block_size) if scores is None else scores)
         self.price = 0.0  # damage per chunk of the last move made
         # Free a little more than asked for, so that shrinks run in batches every few steps.
@@ -63,7 +68,7 @@ class ChunkPool:
         if scores.shape[0] != self.layers:
             raise ValueError(f"scores for {scores.shape[0]} layers, the cache has {self.layers}")
         self.scores = scores
-        s = np.concatenate([scores, scores * IDLE_SCORE], 1)
+        s = np.concatenate([scores, scores * (IDLE_SCORE if self.reuse else DEAD_SCORE)], 1)
         self._p84 = s * (noise(4) - noise(8)) / 2  # damage per chunk of INT8 -> INT4 (frees 2)
         self._p42 = s * (noise(2) - noise(4))  # and of INT4 -> INT2 (frees 1): always 48x more
 
@@ -90,13 +95,14 @@ class ChunkPool:
 
     def place(self, blocks: np.ndarray, index: np.ndarray, count: np.ndarray) -> None:
         """Blocks opened now: number ``index`` of the ``count`` blocks of their request."""
-        self._tracking = True
         self.first[blocks], self.dist[blocks] = index == 0, count - index
         self.seen[blocks] = self.shared.planner.step
 
     def refresh(self, blocks: np.ndarray, index: np.ndarray, count: np.ndarray) -> None:
         """The same for every block of the current batch; a shared block counts where it matters most."""
-        self._tracking = True
+        if not blocks.size:
+            return  # the host could not tell
+        self._refreshed = self.shared.planner.step
         self.first[blocks] = False
         self.first[blocks[index == 0]] = True
         self.dist[blocks] = np.iinfo(np.int64).max
@@ -105,10 +111,8 @@ class ChunkPool:
 
     def _classes(self, blocks: np.ndarray) -> np.ndarray:
         """Column of each block in the price tables."""
-        k = block_class(self.first[blocks], self.dist[blocks])
-        if self._tracking:
-            k = k + self.scores.shape[1] * (self.shared.planner.step - self.seen[blocks] > IDLE_STEPS)
-        return k
+        idle = self._refreshed - self.seen[blocks] > self.idle_steps
+        return block_class(self.first[blocks], self.dist[blocks]) + self.scores.shape[1] * idle
 
     # -- chunks ------------------------------------------------------------
 
@@ -138,8 +142,6 @@ class ChunkPool:
         self.tag[:, blocks] = 0
         cls = self._classes(blocks)
         if self.priced:
-            if self.free > max(self.size // 16, 4 * self.slack):
-                self.price *= 0.7  # memory to spare: let new blocks be more precise again
             want = np.where(self._p84[:, cls] >= self.price, 8, np.where(self._p42[:, cls] >= self.price, 4, 2))
         else:
             want = np.broadcast_to(np.reshape(want, (-1, 1)), (L, n))
@@ -178,6 +180,29 @@ class ChunkPool:
 
     _keep = np.zeros(0, dtype=np.int64)
 
+    def _market(self, blocks: np.ndarray, cls: np.ndarray, now: np.ndarray):
+        """What lowering ``blocks`` (tiers ``now`` ``[layers, m]``) offers. Moves are priced per cell (layer,
+        class, tier now), not per block: there are few cells. Returns the cell of each block, the price of
+        every move, the moves on offer from cheap to dear, and the chunks freed up to each of them."""
+        L, K = self._p84.shape
+        cell = (np.arange(L)[:, None] * K + cls) * 2 + (now == 4)
+        count = np.bincount(cell[now > 2], minlength=L * K * 2).reshape(-1, 2)
+        price = np.concatenate([self._p84.ravel(), self._p42.ravel(), self._p42.ravel()])
+        freed = np.concatenate([2 * count[:, 0], count[:, 0], count[:, 1]])  # 8 -> 4, then 4 -> 2, 4 -> 2
+        moves = np.flatnonzero(freed)
+        moves = moves[np.argsort(price[moves], kind="stable")]
+        return cell, price, moves, np.cumsum(freed[moves])
+
+    def quote(self) -> None:
+        """Renew the price from the blocks stored now: what the next chunks would cost if they were needed."""
+        need = max(2 * self.slack, 1) - self.free
+        self.price = 0.0
+        if need > 0:
+            old = self.candidates()
+            _, price, moves, total = self._market(old, self._classes(old), self.tag[:, old])
+            if moves.size:
+                self.price = float(price[moves[min(np.searchsorted(total, need), moves.size - 1)]])
+
     def _sell(self, short: int, keep: np.ndarray, new: np.ndarray, new_cls: np.ndarray, want: np.ndarray) -> np.ndarray:
         """Take the cheapest moves that free ``short`` chunks (and some slack, if stored blocks can give
         it). Shrinks stored blocks; returns the tiers left for the ``new`` ones."""
@@ -186,15 +211,8 @@ class ChunkPool:
         blocks = np.r_[old, new]
         cls = np.r_[self._classes(old), new_cls]
         now = np.concatenate([self.tag[:, old], want], 1)  # [L, m]
-        # Moves are priced per cell (layer, class, tier now), not per block: there are few cells.
-        cell = (np.arange(L)[:, None] * K + cls) * 2 + (now == 4)
         movable = now > 2
-        count = np.bincount(cell[movable], minlength=L * K * 2).reshape(-1, 2)
-        price = np.concatenate([self._p84.ravel(), self._p42.ravel(), self._p42.ravel()])
-        freed = np.concatenate([2 * count[:, 0], count[:, 0], count[:, 1]])  # 8 -> 4, then 4 -> 2, 4 -> 2
-        moves = np.flatnonzero(freed)
-        moves = moves[np.argsort(price[moves], kind="stable")]
-        total = np.cumsum(freed[moves])
+        cell, price, moves, total = self._market(blocks, cls, now)
         spare = int(np.where(self.tag[:, old] > 2, NEXTRA[self.tag[:, old]], 0).sum()) - short  # beyond need, from stored blocks
         goal = short + min(self.slack, max(spare, 0))
         dearest = price[moves[np.searchsorted(total, goal)]]

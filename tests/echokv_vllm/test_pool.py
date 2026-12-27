@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from echokv_vllm.pool import IDLE_STEPS, NEXTRA, ChunkPool
+from echokv_vllm.pool import NEXTRA, ChunkPool
 from echokv_vllm.scores import CLASSES, block_class, load_scores, noise, table_names
 from echokv_vllm.write_plan import SharedState
 
@@ -103,15 +103,35 @@ def test_price_falls_when_memory_is_free():
     before = pool.price
     pool._release(*(x.reshape(-1) for x in np.meshgrid(np.arange(L), np.arange(20), indexing="ij")), 0)
     pool.tag[:, :20] = 0
-    write(pool, [0], [0], 1)
-    assert pool.price < before
+    pool.quote()
+    assert pool.price == 0 < before
+
+
+def test_a_burst_of_short_requests_leaves_no_high_price_behind():
+    """vLLM's warmup is a cache full of one-block requests: all of them first blocks, the dearest kind."""
+    pool = make(3, None)
+    pool.reuse, pool.slack = False, 4
+    pool.set_scores(pool.scores)
+    for b in range(N):
+        write(pool, [b], [0], 1)
+    high = pool.price
+    assert high > 0
+    pool.shared.planner.step += 1
+    pool.refresh(np.array([0]), np.array([0]), np.array([1]))  # all the others have finished
+    pool.quote()
+    assert pool.price < 1e-6 * high
+    write(pool, np.arange(1, 6), np.arange(5), 5)
+    assert (pool.tag[:, 1:6] == 8).all()  # the finished ones paid for it
+    write(pool, np.arange(6, N), np.arange(N - 6), N - 6)
+    pool.quote()
+    assert pool.price > 1e-6 * high  # now blocks in use would have to
 
 
 def test_blocks_of_finished_requests_go_first():
     pool = make(4, None, priced=False)
     write(pool, np.arange(20), np.arange(20), 20, want=4)  # finishes
-    pool.shared.planner.step += IDLE_STEPS
     write(pool, np.arange(20, 40), np.arange(20), 20, want=4)
+    pool.refresh(np.arange(20, 40), np.arange(20), np.full(20, 20))
     assert pool.free == 0 and pool.tag.mean() == 4
     write(pool, [0], [0], 1, want=8)
     lowered = pool.tag[:, 1:] < 4

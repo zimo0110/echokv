@@ -18,7 +18,7 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
   **It has never run on a GPU**: no speed number, and not even a real GPU compile.
   The CPU tests,
   CPU end-to-end test and Triton-interpreter suite pass (rechecked 2026-12-26).
-- `fast-decode` (from `decode-speed`, local only) = new decode, dequantize and startup-tuning code, a new page
+- `fast-decode` (from `decode-speed`) = new decode, dequantize and startup-tuning code, a new page
   layout, and fixes from a full audit. **Runs on one H100, passes every GPU test there, and beats
   stock on throughput in every test so far** (1.29-1.52x). See the next two sections.
 - The other branches (`async-h2d`, `fused-prefill`, `round5`, `round6`, `round7`) are merged history.
@@ -222,6 +222,9 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | `evaluation/serving/echokv_*.py` | benchmark drivers ; shared settings in `echokv_common.py`, summary in `echokv_report.py` |
 | `scripts/echokv_*.sh`, `scripts/modal_bench_h100.py` | GPU benchmark scripts |
 | `results/echokv_gpu/` | raw GPU results; `MODAL_RUNS.md` says which folder is what |
+
+How tiers are chosen, what is wrong with it and how to test a new rule:
+[docs/IMPROVING_THE_CONTROLLER.md](docs/IMPROVING_THE_CONTROLLER.md).
 
 Design doc: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md). Parts are out of date: it
 says prefill is PyTorch, that kernels have not run on a GPU, and shows throughput from before the

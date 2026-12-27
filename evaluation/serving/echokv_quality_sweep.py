@@ -10,7 +10,8 @@ prompt NLL on WikiText-103 test passages, against stock vLLM:
                the controller still running
 
 Reported per config: ΔNLL vs stock, average bits of the K/V tokens stored
-during scoring, and the tier vector at the end.
+during scoring, and the tier vector at the end. The JSON also holds each
+layer's canary KL per tier and its demoted blocks (docs/IMPROVING_THE_CONTROLLER.md).
 
     python evaluation/serving/echokv_quality_sweep.py \
         --model unsloth/Llama-3.2-1B-Instruct --taus 0.005 0.01 0.02 0.05
@@ -95,6 +96,10 @@ def child(args) -> None:
         st = llm.apply_model(control.get_state)[0]
         result["avg_stored_bits"] = st["avg_stored_bits"]
         result["tier_vector"] = st["tier_vector"]
+        # Per layer: the KL the controller saw at each tier ("ema"), and the blocks memory
+        # pressure pushed to INT2 ("demoted_blocks") or opened too low ("downgraded_blocks").
+        keep = ("layer", "bits", "ema", "fires", "transitions", "demoted_blocks", "downgraded_blocks")
+        result["layers"] = [{k: e[k] for k in keep if k in e} for e in st["layers"]]
     with open(args.child_out, "w") as f:
         json.dump(result, f)
 

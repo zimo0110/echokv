@@ -26,7 +26,8 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ECHOKV_MEM_BITS` | 4 | Memory budget in bits/element (2, 4, 6, 8). vLLM sizes the cache for it. |
+| `ECHOKV_MEM_BITS` | 4 | Memory budget in bits/element, any number from 2 to 8, averaged over the whole cache. vLLM sizes the cache for it. |
+| `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `llama-3.1-8b-instruct`, `generic` or a path. Replaces the controller. |
 | `ECHOKV_TAU0` | 0.01 | Per-layer canary KL budget: the quality/memory knob. |
 | `ECHOKV_FIXED_BITS` | unset | Pin every layer to one tier, with the controller off (static baselines). |
 | `ECHOKV_INIT_BITS` | highest tier the budget fits (8, 4, 4, 2 for budgets 8, 6, 4, 2) | Starting tier. |
@@ -68,10 +69,12 @@ Two findings drove this:
 
 ### Storage (`tiered_cache.py`)
 
-Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
+vLLM allocates all layers' caches as one buffer. EchoKV divides it anew: one fixed page per
+layer and block, then one pool of chunks that all layers share.
 
 ```
-[ header | V stats [H,bs,2,D/32] | K scale, K min [bs/32,H,D] | k_c data chunks ]
+page: [ header | V stats [H,bs,2,D/32] | K scale, K min [bs/32,H,D] | chunk 0 ]   (64-byte aligned)
+pool: [ chunk | chunk | ... ]
 ```
 
 * A chunk is `[K or V, head, token, code bytes]`, so everything one head's
@@ -79,24 +82,29 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
 * Codes `2j` and `2j+1` of each 32-bit word sit 16 bits apart: one shift and
   one mask turn a word into two 16-bit values (`quant.pack`).
 
-* A chunk holds one block's K+V codes at INT2, and `k_c = mem_bits/2`.
-* An INT2 block lives in its own chunk 0. INT4 takes 1 extra chunk and
-  INT8 takes 3, from a per-layer pool made of the other chunk slots.
+* A chunk holds one block's K+V codes at INT2.
+* An INT2 block lives in its own chunk 0. INT4 takes 1 chunk from the pool
+  and INT8 takes 3; the page header lists them. The pool holds
+  `mem_bits/2 - 1` chunks per page on average, so any budget from 2 to 8
+  bits works, and a layer that matters little lends memory to one that
+  matters a lot.
 * The backend's `customize_spec` declares exactly these bytes, so vLLM's
   profiler, allocator and scheduler budget them.
 * **Forward-only tiers:** a block's tier is set when its first token is
   written, and changing a layer's tier never rewrites old blocks.
   Attention reads every block at its own tier.
-* **Memory pressure:** when the pool can't give a new block its target
-  tier, the least-recently-written full blocks are requantized in place,
-  freeing their chunks: INT8 to INT4 first, and INT4 to INT2 only if new
-  blocks could not open even at INT4. Freed and prefix-cached blocks would
-  otherwise hold chunks forever. If that frees too little, the new blocks
-  open lower: all get INT4 before any gets INT8. The bookkeeping is done
-  on the host; `kernels/shrink.py` then moves every layer's blocks in one
-  launch, before the step's other writes. Blocks that are not full never
-  shrink, so many requests shorter than one block can still push new
-  blocks to INT2.
+* **Memory pressure** (`pool.py`): lowering a block frees chunks and costs an
+  estimated damage, `score * (noise(new tier) - noise(old tier))`. The
+  cheapest damage per chunk goes first. Blocks about to open take part in
+  the same sale, so they can open lower instead. The bookkeeping is on the
+  host; `kernels/shrink.py` then moves every layer's blocks in one launch,
+  before the step's other writes.
+* **Scores** (`scores.py`): per layer, one for a request's first block and
+  then by distance from the request's end. A block missing from the current
+  batch belongs to a finished request and goes first (with prefix caching it
+  keeps a tenth of its score).
+* **With `ECHOKV_SCORES`**, the current price also sets the tier blocks open
+  at, so most are written at the tier they keep.
 * **Residual eviction:** if residual slots run out, the least-recently
   written open group is sealed. Its tokens are quantized now; any later
   tokens in that group reuse its stats, clamped. That is lossy, never
@@ -110,8 +118,8 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
     open, which K groups complete, residual slot assignment, evictions and
     each key's K_ref ring row. The slot mapping comes from a host mirror
     of vLLM's block table, so no device-to-host copy is needed.
-  * Each layer's chunk allocator opens blocks at that layer's tier (host
-    decisions; the new page headers are written by one op per layer).
+  * The chunk pool opens blocks in every layer (host decisions; all page
+    headers are written by one op).
   * One host-to-device copy uploads the whole step's metadata.
 * Each layer's KV update is then two kernel launches and nothing else:
   * Triton K-finalize for completed groups.
@@ -287,10 +295,13 @@ slot-mapping shim argument names).
   request as a prefill, those tokens are read back quantized. The fix is
   prefill attention with "own group exact" semantics, merging two partial
   attentions by log-sum-exp.
-* **The memory budget is per layer.** A sensitive layer cannot borrow
-  chunks from an insensitive one, because pools live inside each layer's
-  pages.
-* **Unsupported:** speculative decoding, KV transfer and offloading, models
+* **Only full blocks shrink.** The last, partly filled block of a finished
+  request keeps its chunks until vLLM reuses it. That only matters in tiny
+  caches.
+* **A named score table fits one model** (its number of layers), and does
+  not work with pipeline parallelism; `generic` does, with each rank
+  balancing its own layers.
+* **Unsupported:** speculative decoding, KV transfer and offloading, sleep mode, models
   with several KV cache groups (all refused at startup), sliding window, ALiBi, soft-cap, sinks, MLA,
   encoder-decoder. Head size must be divisible by 32 (powers of two for
   the Triton path).

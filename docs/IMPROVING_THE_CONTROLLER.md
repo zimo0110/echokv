@@ -1,5 +1,20 @@
 # Improving how EchoKV picks precisions
 
+**Update, 2026-12-27.** The plugin now has a second way to choose, from the `quality-contract` work
+([QUALITY_CONTRACT.md](QUALITY_CONTRACT.md)): tiers per *block*, with memory shared by all layers, for any
+average number of bits. Set `ECHOKV_MEM_BITS=3 ECHOKV_SCORES=llama-3.1-8b-instruct`. The rule is in
+[`pool.py`](../echokv_vllm/pool.py), and what each block is worth in [`scores.py`](../echokv_vllm/scores.py).
+The most useful things to improve there:
+
+- **The score table.** It knows only the layer and the distance from the request's end. In simulation at 3 bits,
+  the score measured from live queries ("shared") does less damage than the table alone ("static only"); see
+  `evaluation/quality_contract/results/llama8_low_budget_long.txt`. The plugin does not have a live score yet.
+- **Tables for other models.** `generic` is a guess: 100 for the first block, then distance to the power -0.6.
+- `evaluation/serving/echokv_pool_sim.py` replays a benchmark's traffic without a GPU and shows the tiers a rule
+  ends up with, in seconds.
+
+The rest of this page is about the older controller, which picks one tier per layer.
+
 For anyone who wants to work on the math that chooses INT8, INT4 or INT2 for each layer. You do not
 need to touch the GPU kernels for this.
 
@@ -12,7 +27,7 @@ need to touch the GPU kernels for this.
 3. The **controller** gives each layer the lowest tier whose average is below one fixed threshold,
    tau (`ECHOKV_TAU0`, default 0.01).
 4. New cache blocks in that layer are written at the chosen tier. Old blocks keep theirs, unless
-   memory runs out: then the oldest shrink, INT8 to INT4 first, and to INT2 only as a last resort.
+   memory runs out: then those with the lowest score shrink, in any layer.
 
 | File | What is in it |
 |---|---|
@@ -69,8 +84,8 @@ the score that INT4 gets?
 |---|---|
 | Any rule that picks 2, 4 or 8 bits per layer | none in the kernels: each block's tier is read at run time |
 | A different measurement | `canary.py` only, if it uses the queries and keys already collected |
-| Choosing per block instead of per layer | the kernels already handle mixed blocks. To pick blocks to shrink, call `store.shrink_blocks` (below); to open blocks of one layer at different tiers, the host code that opens them must change |
-| Moving memory from one layer to another | one chunk pool for all layers, and a small change to how the kernels turn a chunk id into an address. vLLM already allocates all layers as one buffer, so no fork should be needed (from reading vLLM's code; not tried) |
+| Choosing per block instead of per layer | done: change the scores (`control.set_scores`) or write a policy (below) |
+| Moving memory from one layer to another | done: all layers share one chunk pool |
 | New precisions (3 or 6 bits), or a precision per head | new storage format and new kernels |
 
 Speed differs little between tiers. One decode call for 64 sequences of 1K tokens takes 94 us at INT2,
@@ -86,37 +101,31 @@ H100, 8 blocks 1.3 ms, 64 blocks 5.2 ms. INT8 to INT4, INT8 to INT2 and INT4 to 
 plain INT4. Shrinking later adds no error over writing at the lower tier directly (checked on synthetic
 data: 1.000x the squared error).
 
-By default the least recently written blocks shrink, and only when memory runs out. To choose blocks
-yourself when it runs out, give vLLM a policy. It is asked once per layer whenever new blocks lack memory:
+To choose what shrinks yourself, give vLLM a policy. It is asked once, for all layers, whenever new blocks
+lack memory:
 
 ```python
-def policy(layer, store, chunks, candidates):   # candidates: blocks that may shrink, oldest first
-    tier_now = store._tag_h[candidates]
+def policy(pool, chunks):
+    blocks = pool.candidates()          # blocks that may shrink
+    tiers = pool.tag[:, blocks]         # [layers, blocks]: 2, 4 or 8
+    pool.first[blocks], pool.dist[blocks]   # first of its request? how many blocks from its end (1 = last)?
     ...
-    return blocks, new_tiers                    # e.g. [12, 7, 31], [4, 2, 2]
+    return layers, blocks, new_tiers    # e.g. [0, 0, 5], [12, 7, 31], [4, 2, 2]
 
 llm.apply_model(partial(control.set_shrink_policy, policy=policy))
 ```
 
 `chunks` is how much is missing. INT8 to INT4 frees 2, INT4 to INT2 frees 1, INT8 to INT2 frees 3. If the
-policy frees less, the oldest blocks cover the rest, so return enough. Set `ECHOKV_INIT_BITS=8` and
-`ECHOKV_FROZEN=1` to write everything at INT8, and `ECHOKV_MEM_BITS=4` for INT4's memory. The policy
-gets block numbers of the cache; which request and position a block belongs to is not passed yet.
-
-To shrink blocks between steps instead:
-
-```python
-store = impl.store                            # impl: from control.iter_layers(model)
-full = store.shared.full_blocks_lru()         # blocks that may shrink, oldest first
-store.shrink_blocks(full[store._tag_h[full] == 8][:16], bits=4)   # or one tier per block; moved with the next step
-```
+policy frees less, the built-in rule covers the rest. `tests/echokv_vllm/shrink_policy_driver.py` is a complete
+example. To shrink blocks between steps instead, call `pool.shrink(layers, blocks, bits)`
+(`pool = impl.store.pool`, `impl` from `control.iter_layers(model)`); the data moves with the next step.
 
 Only completely filled blocks can shrink, and a block never grows back. With tensor parallelism every
 GPU must choose the same blocks. With an 8-bit budget, call `kernels.shrink.warm(store)` once at
 startup, or the first shrink waits for the kernels to compile.
 
-**Watch the memory budget.** A layer at INT8 under a 6-bit budget does not fit once the cache is full,
-and its old blocks shrink to INT4 or, if that is not enough, INT2. Check `squeezed_blocks` (to INT4) and
+**Watch the memory budget.** All layers at INT8 under a 6-bit budget do not fit once the cache is full,
+and blocks shrink to INT4 or, if that is not enough, INT2. Check `squeezed_blocks` (to INT4) and
 `demoted_blocks` (to INT2) before trusting a quality number. `avg_bits_now` is the average over the
 blocks in the cache; `avg_stored_bits` counts tokens at the tier they were written at.
 

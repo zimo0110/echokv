@@ -83,3 +83,31 @@ def test_cuda_graph_decode_matches_eager(tmp_path):
 
     prefixes = [shared(a, b) for a, b in zip(eager, graphs)]
     assert sum(n >= 100 for n in prefixes) >= len(prefixes) - 1, prefixes
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("graphs", [False, True])
+def test_full_cache_shrinks_old_blocks_in_vllm(tmp_path, graphs):
+    """INT8 blocks under a 6-bit budget in a cache with no room to spare: old blocks
+    shrink to INT4, none drops to INT2, and greedy text stays close to a run at INT8."""
+    pytest.importorskip("vllm")
+    torch = pytest.importorskip("torch")
+    if graphs and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+
+    def run(name, mem_bits, mib):
+        out = tmp_path / f"{name}.json"
+        subprocess.run(
+            [sys.executable, str(DRIVER), "--mem-bits", str(mem_bits), "--init-bits", "8", "--kv-cache-mib", str(mib),
+             "--max-model-len", "512", "--max-tokens", "160", "--out", str(out)]
+            + (["--cudagraph", "--dtype", "bfloat16"] if graphs else []),
+            check=True, cwd=tmp_path, env=dict(os.environ, ECHOKV_FROZEN="1", ECHOKV_CHECK_HOST_SLOTS="1"),
+        )
+        return json.loads(out.read_text())["echokv"]
+
+    tight, roomy = run("tight", 6, 5), run("roomy", 8, 256)
+    assert all(x["squeezed_blocks"] > 0 and x["demoted_blocks"] == 0 for x in tight["state"]["layers"])
+    assert all(x["squeezed_blocks"] == 0 for x in roomy["state"]["layers"])
+    assert all(x["tiers_in_sync"] for r in (tight, roomy) for x in r["state"]["layers"])  # the shrinks really ran
+    same = [len(os.path.commonprefix([a, b])) for a, b in zip(tight["texts"], roomy["texts"])]
+    assert sorted(same)[1] >= 60, same

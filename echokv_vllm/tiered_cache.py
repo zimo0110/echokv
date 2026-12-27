@@ -31,8 +31,8 @@ the layer's tier at that moment. That is the forward-only rule: changing a
 layer's tier never touches blocks already written. An INT2 block uses chunk
 0 of its own page; INT4 needs 1 extra chunk and INT8 needs 3, popped from a
 per-layer pool made of chunk slots 1..k_c-1 of every page. ``mem_bits`` is a
-hard memory budget: when the pool is empty, a block opens at the best tier
-that fits (INT2 always fits). When vLLM reassigns a block (offset 0 is
+hard memory budget: when the pool runs dry, the oldest full INT8 blocks shrink
+to INT4, and a new block opens at the best tier that fits (see ``open_blocks``). When vLLM reassigns a block (offset 0 is
 written again), its old extra chunks and residual slot are released first.
 
 Residual slots are a fixed side buffer per layer (plus one spare row); the
@@ -68,11 +68,10 @@ from echokv_vllm.quant import (
     stats_along,
     unpack,
 )
-from echokv_vllm._util import to_device
 from echokv_vllm.write_plan import Eviction, SharedState, WriteMeta, WritePlan, stage_plan
 
 # Extra pool chunks a block of each tier needs beyond its in-page chunk 0.
-NEXTRA = {2: 0, 4: 1, 8: 3}
+NEXTRA = {0: 0, 2: 0, 4: 1, 8: 3}  # 0: never opened
 
 
 @dataclass(frozen=True)
@@ -207,8 +206,9 @@ class TieredKVCache:
             np.arange(n * k).reshape(n, k)[:, 1:].reshape(-1)[::-1].tolist()
         )
         self.pool_size = len(self._free)
-        self._tag_h = np.zeros(n, dtype=np.int64)
+        self._tag_h = np.zeros(n, dtype=np.uint8)
         self._table_h = np.zeros((n, 3), dtype=np.int64)
+        self._pending: dict[int, tuple[int, int]] = {}  # block -> (tier on the device, new tier): queued shrinks
 
         if residual is None:
             residual = torch.zeros(residual_slots + 1, L.k_group, h, d, dtype=residual_dtype, device=dev)
@@ -248,7 +248,8 @@ class TieredKVCache:
         self._mark_h[:] = self.shared.cum_h
         self.blocks_opened = {b: 0 for b in SUPPORTED_BITS}
         self.downgraded_blocks = 0
-        self.demoted_blocks = 0
+        self.squeezed_blocks = 0  # INT8 -> INT4
+        self.demoted_blocks = 0  # -> INT2
         self.sealed_groups = 0
 
     @property
@@ -264,15 +265,17 @@ class TieredKVCache:
     def open_blocks(self, blocks, target_bits: int, protect=None) -> tuple[np.ndarray, np.ndarray]:
         """(Re)open ``blocks`` (unique ids) at ``target_bits`` or the best tier that fits.
 
-        Old extra chunks go back to the pool first. If the pool cannot give a
-        block ``target_bits``, the least recently written full blocks are
-        demoted to INT2 in place to free chunks (never ``protect`` blocks or
-        blocks opened here). Only then does a new block open lower, down to
-        INT2, which needs no extra chunks.
+        Old extra chunks go back to the pool first. If it still cannot give
+        every block ``target_bits``, the least recently written full blocks
+        shrink: INT8 to INT4 first, and INT4 to INT2 only as far as the new
+        blocks could not even open at INT4. Never ``protect`` blocks or blocks
+        opened here. Whatever chunks are missing then come off the new blocks'
+        own tiers: all get INT4 before any gets INT8.
 
         Decides on the host and returns ``(blocks, headers)``: the new 16-byte
         page header of each block (tier, no sealed groups, chunk ids), for
-        ``write_headers``.
+        ``write_headers``. The shrinks it queued must run first
+        (``kernels.shrink``): the new blocks may own the freed chunks.
         """
         if target_bits not in SUPPORTED_BITS:
             raise ValueError(f"unsupported target bits {target_bits}")
@@ -281,19 +284,21 @@ class TieredKVCache:
         blocks = np.asarray(blocks.cpu() if torch.is_tensor(blocks) else blocks, dtype=np.int64)
         self._settle(blocks)
         for b in blocks.tolist():
-            ne = NEXTRA.get(int(self._tag_h[b]), 0)
-            self._free.extend(self._table_h[b, :ne].tolist())
-            self._tag_h[b] = 0
-        need = NEXTRA[target_bits] * blocks.size
-        if need > len(self._free):
-            keep = set(blocks.tolist()) | (set() if protect is None else set(np.asarray(protect).tolist()))
-            self._demote_lru(need - len(self._free), keep)
-        # Greedy in block order: as many as fit at target, then the next tier down.
-        tiers = np.full(blocks.size, 2, dtype=np.int64)
+            self._free.extend(self._table_h[b, : NEXTRA[int(self._tag_h[b])]].tolist())
+            self._pending.pop(b, None)  # its old contents are dead
+        self._tag_h[blocks] = 0
+        n = blocks.size
+        if NEXTRA[target_bits] * n > len(self._free):
+            keep = blocks if protect is None else np.union1d(blocks, protect)
+            self._shrink_lru(8, 4, NEXTRA[target_bits] * n - len(self._free), keep)
+            self._shrink_lru(4, 2, NEXTRA[min(target_bits, 4)] * n - len(self._free), keep)
+        free = len(self._free)
+        n8 = min(n, max(0, free - n) // 2) if target_bits == 8 else 0  # 2 chunks more than INT4 each
+        n4 = min(n - n8, free - 3 * n8) if target_bits >= 4 else 0
+        tiers = np.full(n, 2, dtype=np.int64)
         start = 0
-        for bits in (x for x in (8, 4) if x <= target_bits):
+        for bits, take in ((8, n8), (4, n4)):
             ne = NEXTRA[bits]
-            take = min(blocks.size - start, len(self._free) // ne)
             if take:
                 sel = blocks[start : start + take]
                 ids = self._free[len(self._free) - take * ne :][::-1]
@@ -305,7 +310,7 @@ class TieredKVCache:
             self.blocks_opened[bits] += int((tiers == bits).sum())
         self.downgraded_blocks += int((tiers < target_bits).sum())
         self._tag_h[blocks] = tiers
-        headers = np.zeros((blocks.size, 16), dtype=np.uint8)
+        headers = np.zeros((n, 16), dtype=np.uint8)
         headers[:, 0] = tiers
         headers[:, 4:] = np.ascontiguousarray(self._table_h[blocks].astype(np.int32)).view(np.uint8)
         return blocks, headers
@@ -314,44 +319,62 @@ class TieredKVCache:
         """Apply ``open_blocks`` headers (device ``[n]`` ids, ``[n, 16]`` uint8)."""
         self.header[blocks] = headers
 
-    def _demote_lru(self, chunks_needed: int, keep: set) -> None:
-        """Requantize least recently written full INT4/INT8 blocks to INT2, freeing chunks."""
-        fill, last = self.shared.fill_h, self.shared.last_h
-        cand = np.nonzero((self._tag_h >= 4) & (fill == self.layout.block_size))[0]
-        cand = [b for b in cand[np.argsort(last[cand], kind="stable")].tolist() if b not in keep]
-        victims, freed = [], 0
-        for b in cand:
-            if freed >= chunks_needed:
-                break
-            victims.append(b)
-            freed += NEXTRA[int(self._tag_h[b])]
-        if not victims:
-            return
-        L = self.layout
-        bs, g, h, d = L.block_size, L.k_group, L.num_kv_heads, L.head_size
-        vb = to_device(torch.tensor(victims), self.device)
-        blk = vb.repeat_interleave(bs)
-        off = torch.arange(bs, device=self.device).repeat(len(victims))
-        k, v = self.gather(blk, off)  # dequantized at the current tiers
-        kg = k.view(len(victims), bs // g, g, h, d)
-        k_scale, k_min = stats_along(kg, 2, dim=2)
-        k_codes = quantize_with(kg, k_scale.unsqueeze(2), k_min.unsqueeze(2), 2).view(-1, h, d)
-        from echokv_vllm.quant import quantize
+    def shrink_blocks(self, blocks, bits: int) -> None:
+        """Queue full blocks to be requantized to ``bits`` (4 or 2), which frees their chunks.
 
-        v_codes, v_scale, v_min = quantize(v, 2, L.v_group)
-        self.tag.index_fill_(0, vb, 2)  # INT2 rows live in chunk 0: addressing needs no table
-        self.k_scale[vb] = k_scale
-        self.k_min[vb] = k_min
-        self.v_scale[blk, off] = v_scale
-        self.v_min[blk, off] = v_min
-        self._write_side(blk, off, 2, k_codes, side=0)
-        self._write_side(blk, off, 2, v_codes, side=1)
-        self._settle(np.asarray(victims, dtype=np.int64))
-        for b in victims:
-            ne = NEXTRA[int(self._tag_h[b])]
-            self._free.extend(self._table_h[b, :ne].tolist())
-            self._tag_h[b] = 2
-        self.demoted_blocks += len(victims)
+        For policies that choose blocks themselves. The host side takes effect
+        now, the data moves with the next step's writes (or ``kernels.shrink.flush``).
+        """
+        if self.only_int4:
+            raise ValueError("this cache is pinned to INT4 (ECHOKV_FIXED_BITS)")
+        if bits not in (2, 4):
+            raise ValueError(f"blocks shrink to 4 or 2 bits, got {bits}")
+        blocks = np.unique(np.asarray(blocks, dtype=np.int64))
+        bad = [b for b in blocks.tolist() if not 0 <= b < self.num_blocks or self._tag_h[b] <= bits]
+        bad += np.setdiff1d(blocks, self.shared.full_blocks_lru()).tolist()
+        if bad:
+            raise ValueError(f"only full blocks above INT{bits} can shrink to it, not {sorted(set(bad))}")
+        self._shrink(blocks, bits)
+
+    def _shrink_lru(self, old: int, new: int, chunks: int, keep: np.ndarray) -> None:
+        """Free ``chunks`` pool chunks, or as many as there are, from the oldest full ``old``-bit blocks."""
+        if chunks <= 0:
+            return
+        want = -(-chunks // (NEXTRA[old] - NEXTRA[new]))
+        lru = self.shared.full_blocks_lru()
+        cand = lru[np.flatnonzero(self._tag_h[lru] == old)[: want + keep.size]]
+        cand = cand[~np.isin(cand, keep)][:want]
+        if cand.size:
+            self._shrink(cand, new)
+
+    def _shrink(self, blocks: np.ndarray, new: int) -> None:
+        """Host side of shrinking: free the chunks a ``new``-bit block does not keep, queue the rest."""
+        self._settle(blocks)
+        for b in blocks.tolist():
+            old = int(self._tag_h[b])
+            self._free.extend(self._table_h[b, NEXTRA[new] : NEXTRA[old]].tolist())
+            # Shrunk twice before the queue ran: the device still holds the first tier.
+            self._pending[b] = (self._pending[b][0] if b in self._pending else old, new)
+        self._tag_h[blocks] = new
+        if new == 2:
+            self.demoted_blocks += blocks.size
+        else:
+            self.squeezed_blocks += blocks.size
+
+    def take_shrinks(self) -> np.ndarray:
+        """The queued shrinks ``[n, 3]``: block, tier on the device, new tier. Empties the queue."""
+        if not self._pending:
+            return np.zeros((0, 3), dtype=np.int64)
+        ops = np.array([(b, old, new) for b, (old, new) in self._pending.items()], dtype=np.int64)
+        self._pending.clear()
+        return ops
+
+    def tiers_in_sync(self) -> bool:
+        """Does every page on the device hold the tier the host believes (a check: waits for the GPU)?"""
+        want = self._tag_h.copy()
+        for b, (old, _) in self._pending.items():
+            want[b] = old
+        return bool(np.array_equal(self.tag.cpu().numpy(), want))
 
     # -- addressing -------------------------------------------------------
 
@@ -441,11 +464,14 @@ class TieredKVCache:
 
         The standalone path (tests, tools): plan, prepare and apply in one call.
         """
+        from echokv_vllm.kernels.shrink import flush
+
         plan = self.planner.plan(slots.detach().cpu())
         opened = self.prepare(plan, target_bits)
         self.shared.commit(plan)
         meta, extra = stage_plan(plan, self.device, opened)
         self.shared.apply_res_map(*extra[:4])
+        flush([self])
         if opened is not None:
             self.write_headers(extra[4], extra[5])
         self.apply(meta, key, value, kref)

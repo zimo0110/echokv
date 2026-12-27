@@ -20,4 +20,5 @@ def test_mixed_cache_fits_int4_memory(mix, runs):
 
 
 def test_shrink_bench_runs():
-    assert set(mb.bench_shrink((1, 2), reps=2, device="cpu", dtype=torch.float32)) == {"1", "2"}
+    r = mb.bench_shrink((1, 2), reps=2, device="cpu", layers=2)
+    assert len(r) == 4 and all(x["host_ms"] > 0 for x in r.values())

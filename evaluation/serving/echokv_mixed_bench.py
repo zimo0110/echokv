@@ -12,8 +12,8 @@ block is paid for by two INT2 blocks. Mixes give the share of blocks at INT8 / I
 sequence. The launch config is tuned on INT4, as the backend does; the other candidates are timed on
 the mixed caches too, to see whether that choice still holds.
 
-"shrink" times TieredKVCache._demote_lru, which drops the oldest blocks of one layer to INT2: the time
-until Python gets control back, and until the GPU is done.
+"shrink" times one step in which every one of 32 layers shrinks its oldest blocks (kernels/shrink.py): the
+CPU's time, and the span on the GPU's clock from before the CPU starts until the kernels finish.
 
     python evaluation/serving/echokv_mixed_bench.py --out mixed.json
 """
@@ -24,11 +24,13 @@ import argparse
 import json
 import time
 
+import numpy as np
 import torch
 
-from echokv_vllm.kernels import decode, tune
+from echokv_vllm.kernels import decode, shrink, tune
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout
+from echokv_vllm.write_plan import SharedState
 
 H, HQ, D, BS = 8, 32, 128, 64
 MAX_SPLITS = 32  # backend.MAX_DECODE_SPLITS
@@ -98,36 +100,67 @@ def bench_shape(seqs: int, ctx: int) -> dict:
     return row
 
 
-def bench_shrink(counts=(1, 8, 64), reps: int = 8, device: str = "cuda", dtype=torch.bfloat16) -> dict:
-    """Milliseconds for one layer to drop ``n`` INT4 blocks to INT2 (median of ``reps``)."""
-    sync = torch.cuda.synchronize if device == "cuda" else (lambda: None)
-    total = sum(counts) * (reps + 1)
-    store, _ = build(1, total * BS, torch.full((1, total), 4), False, device, dtype)
+def bench_shrink(counts=(1, 8, 64), reps: int = 8, device: str = "cuda", layers: int = 32) -> dict:
+    """One step shrinks ``n`` blocks in every layer; milliseconds, median of ``reps``.
+
+    host: choosing blocks, bookkeeping, upload and launches. gpu: from the start of that
+    until the kernels are done, by the GPU's clock.
+    """
+    cuda = device == "cuda"
+    layout = TieredLayout(num_kv_heads=H, head_size=D, block_size=BS, mem_bits=6)
+    row = BS * TieredLayout.per_token_bytes(H, D, 6)
+    nb = 2 * sum(counts) * (reps + 1)  # INT8 blocks (first half) and INT4 blocks
+    buf = torch.zeros(layers * nb, row, dtype=torch.uint8, device=device)  # one allocation, as in vLLM
+    shared, res = SharedState(nb, BS, layout.k_group, 16, layout.k_group, device), torch.zeros(17, 32, H, D, device=device)
+    stores = [TieredKVCache(layout, buf[i * nb : (i + 1) * nb], residual=res, shared=shared) for i in range(layers)]
+    for st in stores:
+        for bits, ids in ((8, np.arange(nb // 2)), (4, np.arange(nb // 2, nb))):
+            blocks, headers = st.open_blocks(ids, bits)
+            st.write_headers(torch.from_numpy(blocks).to(device), torch.from_numpy(headers).to(device))
+        assert st.downgraded_blocks == 0
+    shared.fill_h[:] = BS
+    if cuda:
+        shrink.warm(stores[0])
     out = {}
-    for n in counts:
-        host, full = [], []
-        for _ in range(reps + 1):
-            before = store.demoted_blocks
-            sync()
-            t = time.perf_counter()
-            store._demote_lru(n, set())
-            host.append((time.perf_counter() - t) * 1e3)
-            sync()
-            full.append((time.perf_counter() - t) * 1e3)
-            assert store.demoted_blocks - before == n
-        mid = lambda x: sorted(x[1:])[reps // 2]  # noqa: E731 - the first call warms up
-        out[str(n)] = {"host_ms": mid(host), "total_ms": mid(full)}
+    for old, new in ((8, 4), (4, 2)):
+        for n in counts:
+            host, gpu = [], []
+            for _ in range(reps + 1):
+                shared.planner.step += 1  # a new step: the LRU order is computed again
+                if cuda:
+                    torch.cuda.synchronize()
+                    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+                    start.record()
+                t = time.perf_counter()
+                for st in stores:
+                    st._shrink_lru(old, new, n * (NEXTRA[old] - NEXTRA[new]), np.zeros(0, dtype=np.int64))
+                batches = shrink.collect(stores)
+                for batch in batches:
+                    shrink.apply(batch)
+                host.append((time.perf_counter() - t) * 1e3)
+                assert sum(len(b.rows) for b in batches) == n * layers and len(batches) == 1
+                if cuda:
+                    end.record()
+                    torch.cuda.synchronize()
+                    gpu.append(start.elapsed_time(end))
+            mid = lambda x: sorted(x[1:])[reps // 2] if x else None  # noqa: E731
+            out[f"int{old}->int{new} x{n}"] = {"host_ms": mid(host), "gpu_ms": mid(gpu)}
+        shared.last_h[: nb // 2] = 1  # the blocks just made INT4 are not the oldest ones
     return out
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--shapes", nargs="*", default=["64x1024", "16x8192", "32x8192", "4x32768"], help="SEQSxCTX")
+    p.add_argument("--shapes", nargs="*", default=["64x1024", "16x8192", "32x8192", "4x32768"],
+                   help="SEQSxCTX decode batches; none times shrinking only")
     p.add_argument("--out", default="")
     args = p.parse_args()
 
     res = {"gpu": torch.cuda.get_device_name(), "shrink": bench_shrink(), "rows": []}
-    print(f"mixed-precision decode on {res['gpu']}, us per call (x plain INT4 with the same kernel)")
+    print("one step, blocks shrunk in each of 32 layers:")
+    for what, r in res["shrink"].items():
+        print(f"  {what:<16} CPU {r['host_ms']:.2f} ms   until GPU done {r['gpu_ms']:.2f} ms", flush=True)
+    print(f"\nmixed-precision decode on {res['gpu']}, us per call (x plain INT4 with the same kernel)")
     for shape in args.shapes:
         row = bench_shape(*map(int, shape.split("x")))
         res["rows"].append(row)
@@ -138,9 +171,9 @@ def main() -> None:
         if args.out:
             with open(args.out, "w") as f:
                 json.dump(res, f, indent=1)
-    print("\nshrink INT4 blocks to INT2, one layer:")
-    for n, r in res["shrink"].items():
-        print(f"  {n:>3} blocks  python {r['host_ms']:.2f} ms  until GPU done {r['total_ms']:.2f} ms")
+    if args.out:
+        with open(args.out, "w") as f:
+            json.dump(res, f, indent=1)
 
 
 if __name__ == "__main__":

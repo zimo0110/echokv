@@ -19,6 +19,7 @@
 #   check     unit tests and real-vLLM tests on this GPU; stops here if any fail       ~6 min
 #   kernel    decode kernel alone: flash-attention, new, and main's (round 7)          ~5 min
 #   mixed     decode kernel on caches mixing INT8, INT4 and INT2 at INT4's memory         ~3 min
+#   pressure  256 x (1K in, 1K out) with a full cache that shrinks old blocks all the time  ~5 min
 #   profile   64 x (1K in, 128 out): GPU time per kernel                               ~5 min
 #   short     256 x (1K in, 256 out): the case EchoKV lost (0.90x)                     ~7 min
 #   out1k     256 x (1K in, 1K out): decode-heavy                                      ~5 min
@@ -41,7 +42,7 @@ cd "$(dirname "$0")/.."
 
 MODEL=${MODEL:-unsloth/Llama-3.1-8B-Instruct}  # ungated mirror, no token needed
 KV=${KV_GIB:-8}
-STEPS=${STEPS:-setup check kernel mixed profile short out1k out8k latency cap7 prefix quality}
+STEPS=${STEPS:-setup check kernel mixed pressure profile short out1k out8k latency cap7 prefix quality}
 OUT=${OUT:-results/echokv_gpu/$(date +%Y%m%d_%H%M%S)_$(basename "$MODEL")}
 # PY=... uses a Python that already has vLLM + this plugin (scripts/modal_bench_h100.py does).
 OWN_PY=${PY:-}
@@ -142,6 +143,16 @@ tput() {  # tput <name> <prompts> <in> <out> <configs...>
 want short && tput tput_1k_256 256 1024 256 stock echokv-int4 echokv-live-mem4
 want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
+
+if want pressure; then
+  tput tput_pressure 256 1024 1024 stock echokv-int4 echokv-shrink-mem6
+  # Put an older echokv_vllm/ here to time its shrinking on the same workload.
+  if [ -d .baseline/pre_shrink/echokv_vllm ]; then
+    PYTHONPATH="$PWD/.baseline/pre_shrink" tput tput_pressure_old 256 1024 1024 echokv-shrink-mem6
+  else
+    echo "no .baseline/pre_shrink/echokv_vllm: skipping the old shrinking"
+  fi
+fi
 
 serve() {  # serve <name> <extra args...>
   local name=$1; shift

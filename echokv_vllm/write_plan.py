@@ -248,6 +248,10 @@ class SharedState:
         kref_window: int, device,
     ) -> None:
         self.num_blocks = num_blocks
+        self.block_size = block_size
+        self._commits = 0
+        self._lru: tuple = (None, _empty())
+        self.shrink_scratch: torch.Tensor | None = None  # kernels/shrink.py
         self.planner = WritePlanner(block_size, k_group, residual_slots, kref_window)
         self.fill_h = np.zeros(num_blocks, dtype=np.int64)  # highest offset written + 1
         self.last_h = np.zeros(num_blocks, dtype=np.int64)  # step of the latest write
@@ -255,8 +259,19 @@ class SharedState:
         self.block_res = torch.full((num_blocks,), -1, dtype=torch.long, device=device)
         self.res_group = torch.zeros(residual_slots + 1, dtype=torch.long, device=device)
 
+    def full_blocks_lru(self) -> np.ndarray:
+        """Completely written blocks, least recently written first; sorted once per step for all layers."""
+        now = (self._commits, self.planner.step)
+        if self._lru[0] != now:
+            full = self.fill_h == self.block_size
+            full[list(self.planner.block_slot)] = False  # keys still in the residual: not all stored
+            ids = np.flatnonzero(full)
+            self._lru = (now, ids[np.argsort(self.last_h[ids], kind="stable")])
+        return self._lru[1]
+
     def commit(self, plan: WritePlan) -> None:
         """Record the step's writes in the host bookkeeping (after every layer prepared)."""
+        self._commits += 1
         t = plan.touched_np
         self.fill_h[plan.open_np] = 0  # reused blocks start over
         if t.size:

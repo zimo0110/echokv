@@ -47,22 +47,28 @@ def kernels(out: str) -> None:
 
 
 def throughput(out: str) -> None:
-    rows = []
-    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k"):
+    rows, stock = [], {}
+    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_pressure", "tput_pressure_old"):
         d = load(out, name)
         if not d:
             continue
         a, res = d["args"], d["results"]
-        base = res.get("stock", {})
+        work = f"{a['num_prompts']} x ({a['input_len']} in, {a['output_len']} out)"
+        base = res.get("stock") or (stock.get(work, {}) if name == "tput_pressure_old" else {})
+        stock[work] = base
         for cfg, r in res.items():
-            work = f"{a['num_prompts']} x ({a['input_len']} in, {a['output_len']} out)"
+            if name == "tput_pressure_old":
+                cfg += " (old shrinking)"
             if "error" in r:
-                rows.append([work, cfg, "FAILED", ""])
+                rows.append([work, cfg, "FAILED", "", "", ""])
                 continue
             rows.append([work, cfg, f"{r['output_tok_s']:,.0f}{ratio(r['output_tok_s'], base.get('output_tok_s'))}",
-                         f"{r['kv_capacity_tokens']:,}{ratio(r['kv_capacity_tokens'], base.get('kv_capacity_tokens'))}"])
+                         f"{r['kv_capacity_tokens']:,}{ratio(r['kv_capacity_tokens'], base.get('kv_capacity_tokens'))}",
+                         f"{r['avg_bits_now']:.2f}" if r.get("avg_bits_now") else "",
+                         f"{r['squeezed_blocks']:,} / {r['demoted_blocks']:,}" if "squeezed_blocks" in r else ""])
     if rows:
-        table("Throughput (x stock; higher is better)", ["workload", "config", "output tok/s", "KV tokens"], rows)
+        table("Throughput (x stock; higher is better)",
+              ["workload", "config", "output tok/s", "KV tokens", "bits at the end", "blocks shrunk to INT4 / INT2, all layers"], rows)
 
 
 def serving(out: str) -> None:

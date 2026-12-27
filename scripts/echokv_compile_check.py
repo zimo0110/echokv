@@ -21,7 +21,7 @@ sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(_
 import torch  # noqa: E402
 
 from echokv_offline_gpu import analyze, offline  # noqa: E402
-from echokv_vllm.kernels import decode, prefill, tune, write  # noqa: E402
+from echokv_vllm.kernels import decode, prefill, shrink, tune, write  # noqa: E402
 from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout  # noqa: E402
 
 H, HQ, D, BS = 8, 32, 128, 64
@@ -64,7 +64,11 @@ def main() -> None:
         write._finalize_k_triton(store, k, meta, 2)
         prefill.dequant_dense(store, prefill.DensePrefill([(0, 100, 300, 0)], [0], BS, "cpu"),
                               torch.zeros(1, 8, dtype=torch.int32), DT)
-    show("", c)
+        rows = torch.zeros(5, 4, dtype=torch.long)
+        shrink._apply_triton(store, rows[:4])
+        shrink._apply_triton(store, rows.view(-1)[1:17].view(4, 4))  # rows at another alignment
+    show("", c[:-2])
+    assert c[-1][2] is c[-3][2] and c[-2][2] is c[-4][2], "the shrink kernels compile again for some row alignments"
     for only_int4 in (True, False):
         store = make_store(4, only_int4)
         for i, cfg in enumerate(tune.CANDIDATES):

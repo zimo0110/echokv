@@ -101,30 +101,31 @@ def test_pool_exhaustion_downgrades_without_overlap():
     cache, backing, stride, page = make_cache(n, mem_bits=4, row_pad=48)
     assert cache.pool_size == n  # one spare chunk per page
     k, v = tokens(n * BS, 4)
-    cache.write(k, v, torch.arange(n * BS), 8)
-    tiers = [int(t) for t in cache.tag]
-    assert tiers == [8] * 4 + [2] * 8  # INT8 takes 3 spares each
-    assert cache.downgraded_blocks == 8 and cache.pool_free == 0
+    cache.write(k[: 6 * BS], v[: 6 * BS], torch.arange(6 * BS), 8)
+    assert [int(t) for t in cache.tag[:6]] == [8] * 3 + [4] * 3  # INT8 takes 3 spares: all get INT4 first
+    assert cache.downgraded_blocks == 3 and cache.pool_free == 0
+    cache.write(k[6 * BS :], v[6 * BS :], torch.arange(6 * BS, n * BS), 2)
+    tiers = [8] * 3 + [4] * 3 + [2] * 6
     for b, bits in enumerate(tiers):
         check_block(cache, b, k[b * BS :], v[b * BS :], bits)
     for b in range(n):
         assert (backing[b * stride + page : (b + 1) * stride] == 0xAB).all()
 
 
-def test_pool_pressure_demotes_lru_full_block():
+def test_pool_pressure_shrinks_lru_full_block():
     cache, *_ = make_cache(4, mem_bits=4)
     k0, v0 = tokens(BS, 5)
     cache.write(k0, v0, torch.arange(BS), 8)  # takes 3 of 4 spares
     k1, v1 = tokens(BS, 6)
-    cache.write(k1, v1, torch.arange(BS, 2 * BS), 8)  # needs 3, 1 left: demote block 0
-    assert int(cache.tag[1]) == 8 and cache.demoted_blocks == 1
+    cache.write(k1, v1, torch.arange(BS, 2 * BS), 8)  # needs 3, 1 left: block 0 gives 2
+    assert int(cache.tag[1]) == 8 and (cache.squeezed_blocks, cache.demoted_blocks) == (1, 0)
     check_block(cache, 1, k1, v1, 8)
-    # Block 0 now holds the INT2 requantization of its INT8 contents.
+    # Block 0 now holds the INT4 requantization of its INT8 contents.
     kg, vg = cache.gather(torch.zeros(BS, dtype=torch.long), torch.arange(BS))
     ek, ev = expected(k0, v0, 8, BS)
-    torch.testing.assert_close(kg, fake_quant_channels(ek, 2, KG), rtol=0, atol=0)
-    torch.testing.assert_close(vg, fake_quant(ev, 2, VG), rtol=0, atol=0)
-    assert int(cache.tag[0]) == 2 and cache.pool_free == 1
+    torch.testing.assert_close(kg, fake_quant_channels(ek, 4, KG), rtol=0, atol=0)
+    torch.testing.assert_close(vg, fake_quant(ev, 4, VG), rtol=0, atol=0)
+    assert int(cache.tag[0]) == 4 and cache.pool_free == 0
 
 
 def test_pool_pressure_without_victims_opens_lower():

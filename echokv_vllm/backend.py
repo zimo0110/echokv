@@ -52,11 +52,12 @@ from echokv_vllm.canary import canary_kl, ring_view
 from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
 from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, split_batch
+from echokv_vllm.kernels import shrink
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_attention
 from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
 from echokv_vllm.kernels.tune import tune_decode, warm_prefill
 from echokv_vllm.quant import SUPPORTED_BITS
-from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout
+from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout
 from echokv_vllm.write_plan import SharedState, WriteMeta
 
 # Upper bound on decode splits per sequence: the split grid is fixed so a
@@ -310,6 +311,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 impl.stash.dtype, self.device,
             )
             warm_prefill(impl.store, self.num_heads, impl.scale, impl.stash.dtype)
+            if not impl.store.only_int4 and 1 < impl.store.layout.chunks_per_page <= NEXTRA[8]:
+                shrink.warm(impl.store)  # INT8 in every block would not fit, whatever the controller starts at
         return True
 
     # -- canary -----------------------------------------------------------
@@ -456,12 +459,18 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         tail = [plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value]
         for blocks, headers in opened:
             tail += [blocks, headers.view(np.int64).reshape(-1)]
+        shrinks = shrink.collect([impl.store for impl in self._impls])
+        tail += [batch.rows for batch in shrinks]
         fin_count, canary_rows, dec, tok, fin, views = self._staging.stage(
             plan.n_fin, canary, decode,
             (plan.tok_slot, plan.tok_res, plan.tok_sealed, plan.tok_kref), plan.fin, tail,
         )
         shared.apply_res_map(*views[:4])
-        for impl, (ids, hdr) in zip(self._impls, zip(views[4::2], views[5::2])):
+        # Before the headers and the step's writes: opened blocks may own chunks these free.
+        n_open = 2 * len(opened)
+        for batch, rows in zip(shrinks, views[4 + n_open :]):
+            shrink.apply(batch, rows.view(-1, 4))
+        for impl, (ids, hdr) in zip(self._impls, zip(views[4 : 4 + n_open : 2], views[5 : 4 + n_open : 2])):
             impl.store.write_headers(ids, hdr.view(-1, 2).view(torch.uint8))
         write = WriteMeta(tok=tok, fin=fin, fin_count=fin_count, n_rows=plan.n_rows, n_fin=plan.n_fin)
         return write, canary_rows, dec

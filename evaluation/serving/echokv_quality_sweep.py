@@ -97,8 +97,9 @@ def child(args) -> None:
         result["avg_stored_bits"] = st["avg_stored_bits"]
         result["tier_vector"] = st["tier_vector"]
         # Per layer: the KL the controller saw at each tier ("ema"), and the blocks memory
-        # pressure pushed to INT2 ("demoted_blocks") or opened too low ("downgraded_blocks").
-        keep = ("layer", "bits", "ema", "fires", "transitions", "demoted_blocks", "downgraded_blocks")
+        # pressure shrank to INT4 ("squeezed_blocks") or INT2 ("demoted_blocks") or that opened
+        # below their target ("downgraded_blocks").
+        keep = ("layer", "bits", "ema", "fires", "transitions", "squeezed_blocks", "demoted_blocks", "downgraded_blocks")
         result["layers"] = [{k: e[k] for k in keep if k in e} for e in st["layers"]]
     with open(args.child_out, "w") as f:
         json.dump(result, f)

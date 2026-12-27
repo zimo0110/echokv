@@ -68,7 +68,10 @@ def child(args) -> None:
 
         st = llm.apply_model(control.get_state)[0]
         res["avg_stored_bits"] = st["avg_stored_bits"]
+        res["avg_bits_now"] = st.get("avg_bits_now")  # after shrinking; an older package lacks it
         res["tier_vector"] = st["tier_vector"]
+        for k in ("squeezed_blocks", "demoted_blocks", "downgraded_blocks"):  # over all layers
+            res[k] = sum(layer.get(k, 0) for layer in st["layers"])
     with open(args.child_out, "w") as f:
         json.dump(res, f)
 
@@ -117,7 +120,7 @@ def main() -> None:
             continue
         cap = r["kv_capacity_tokens"] / base["kv_capacity_tokens"] if base else float("nan")
         spd = r["output_tok_s"] / base["output_tok_s"] if base else float("nan")
-        bits = r.get("avg_stored_bits")
+        bits = r.get("avg_bits_now") or r.get("avg_stored_bits")
         print(f"{name:<18} {r['kv_capacity_tokens']:>10,} {cap:>8.2f}x {r['output_tok_s']:>10.1f} {spd:>6.2f}x "
               f"{'' if bits is None else f'{bits:.2f}':>5}")
     with open(args.out, "w") as f:

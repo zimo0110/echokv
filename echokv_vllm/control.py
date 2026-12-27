@@ -40,6 +40,7 @@ def get_state(model: torch.nn.Module) -> dict:
     """Per-layer tier, EMAs and storage counters, plus model-wide totals."""
     layers = []
     written = {b: 0 for b in SUPPORTED_BITS}
+    now = {b: 0 for b in SUPPORTED_BITS}
     for name, impl in iter_layers(model):
         c = impl.controller
         entry = {
@@ -55,8 +56,13 @@ def get_state(model: torch.nn.Module) -> dict:
             entry["tokens_written"] = {str(b): v for b, v in s.tokens_written.items()}
             entry["blocks_opened"] = {str(b): v for b, v in s.blocks_opened.items()}
             entry["downgraded_blocks"] = s.downgraded_blocks
+            entry["squeezed_blocks"] = s.squeezed_blocks
             entry["demoted_blocks"] = s.demoted_blocks
             entry["sealed_groups"] = s.sealed_groups
+            entry["blocks_now"] = {str(b): int((s._tag_h == b).sum()) for b in SUPPORTED_BITS}
+            entry["tiers_in_sync"] = s.tiers_in_sync()
+            for b in SUPPORTED_BITS:
+                now[b] += entry["blocks_now"][str(b)]
             entry["pool_free"] = s.pool_free
             entry["pool_size"] = s.pool_size
             for b, v in s.tokens_written.items():
@@ -64,10 +70,12 @@ def get_state(model: torch.nn.Module) -> dict:
         layers.append(entry)
     total = sum(written.values())
     avg_bits = sum(b * v for b, v in written.items()) / total if total else None
+    blocks = sum(now.values())
     return {
         "tier_vector": [e["bits"] for e in layers],
         "tokens_written": {str(b): v for b, v in written.items()},
-        "avg_stored_bits": avg_bits,
+        "avg_stored_bits": avg_bits,  # as written: shrinking later does not lower it
+        "avg_bits_now": sum(b * v for b, v in now.items()) / blocks if blocks else None,  # over blocks in the cache
         "layers": layers,
     }
 

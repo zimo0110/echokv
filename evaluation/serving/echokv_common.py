@@ -10,6 +10,8 @@ CONFIGS = {
     "stock": {"ECHOKV_ENABLE": "0"},
     "echokv-int8": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "8", "ECHOKV_FIXED_BITS": "8"},
     "echokv-int4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4"},
+    # Everything is written at INT8 under a 6-bit budget, so a full cache shrinks old blocks all the time.
+    "echokv-shrink-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6", "ECHOKV_INIT_BITS": "8", "ECHOKV_FROZEN": "1"},
     "echokv-live-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6"},
     "echokv-live-mem4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4"},
 }

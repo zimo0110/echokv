@@ -46,12 +46,15 @@ One run per config.
   it puts 29 layers at INT8 and recovers INT4's loss (+0.0002 against +0.0050 nats), which is
   all-INT8 in all but name.
 - **That tau 0.003 quality was measured without checking for memory pressure.** 7.6 average bits do not
-  fit a 6-bit budget: once the pool is full, old blocks are demoted to INT2, which costs quality.
+  fit a 6-bit budget: once the pool was full, that code dropped old blocks to INT2. Rerun it on the new code.
 - INT4's loss is the same at 8K context (+0.0049) as at 2K (+0.0050).
 - **Mixed tiers, kernel only (`20261227_015056/`):** at INT4's memory, scattered INT8/INT4/INT2 blocks
   read 4-30% slower than plain INT4; tiers in long runs, 0-10%.
-- **Shrinking blocks to INT2 costs about 2.4 ms per layer, whatever the count,** so about 80 ms over 32
-  layers. It must be batched across layers before anything shrinks blocks routinely.
+- **Shrinking blocks is fast now (`20261227_025106/`):** 0.8 ms for 1 block in each of 32 layers, 1.3 ms
+  for 8, 5.2 ms for 64; it was about 80 ms whatever the count. INT8 goes to INT4 first.
+- **"Write at INT8, shrink when full" works:** 4,910 tok/s at 1K / 1K under a 6-bit budget, 1.43x the
+  old shrinking code and 1.39x stock (stock from the earlier session), 8% behind plain INT4. No block
+  fell to INT2. Its model quality has not been measured.
 
 First look, 256 x (1K in, 256 out) and the decode kernel alone:
 
@@ -116,7 +119,7 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
   against 252, with time per output token of 86 ms against 39.
 - **Live vs static INT4:** no win anywhere, and live was slower on 8B at 32K (0.93x against 1.05x
   stock, round 6, H200) and at 1K in / 1K out (1.45x against 1.52x, 6-bit budget).
-- **Quality under memory pressure** (blocks demoted to INT2) has not been measured.
+- **Quality under memory pressure** (old blocks shrunk) has not been measured.
 
 ### Next steps
 
@@ -258,6 +261,9 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
 - **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
   shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.
+- **Never divide by a Python number where rounding matters.** On CUDA, PyTorch multiplies by the
+  reciprocal instead, which once made the reference quantizer disagree with the kernels
+  (`quant._scale16`). CPU tests cannot see this; only a GPU run does.
 - **Give buffers an explicit dtype.** vLLM builds layers with bf16 as the default dtype, which
   once crashed the canary.
 - **vLLM's dummy steps must write nothing** (`is_dummy_step`).
@@ -272,20 +278,21 @@ There is no local GPU. Triton has no macOS wheels, so its tests skip here.
 ```bash
 .venv/bin/python -m pytest -q tests/echokv_vllm
 ```
-About 10 s. On 2026-12-26 on `decode-speed`: 57 passed, 39 skipped.
+About 10 s. On 2026-12-27: 99 passed, 50 skipped (Triton and CUDA only).
 
 ```bash
 TORCH_COMPILE_DISABLE=1 .venv/bin/python -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py
 ```
-Boots real vLLM on the CPU, about 35 s (1 passed, 2 CUDA-only skipped). Without
+Boots real vLLM on the CPU, about 2 min (2 passed, 3 CUDA-only skipped). Without
 `TORCH_COMPILE_DISABLE=1` it fails on this Mac with a `CppCompileError`: the installed linker can't
 read the macOS 27.2 SDK. That is a toolchain problem, not an EchoKV bug (`main` fails the same way).
 
 ```bash
 docker run --rm -v "$PWD":/work echokv-triton-interp python -m pytest -q -p no:cacheprovider tests/echokv_vllm
 ```
-Runs the Triton kernels in the interpreter, about 3 min (92 passed, 4 skipped). Running the test
-files in parallel containers takes about 100 s. **Run it after any kernel change.** Start
+Runs the Triton kernels in the interpreter. In one container this takes over 15 min, so run the test
+files, and the cases of `test_mixed_bench.py` and `test_shrink.py -k random`, in parallel containers
+(about 4 at a time): about 6 min. **Run it after any kernel change.** Start
 Docker Desktop first (`open -a Docker`). It checks logic, not GPU compilation or speed. It truncates
 to bf16 where a GPU rounds.
 

@@ -412,6 +412,36 @@ from `graphs_latency.json`:
   about 2 GiB at vLLM's default of 1,024 sequences, sits outside the 8 GiB.
   The benchmark drivers now count it.
 
+## GPU: one Modal H100, fast shrinking (2026-12-27, commit `3d640d9`)
+
+Raw files: `results/echokv_gpu/20261227_025106/`. When the cache fills, old blocks are now requantized
+for all layers in one launch, INT8 to INT4 first.
+
+Milliseconds for one step that shrinks blocks in each of 32 layers (Llama-3.1-8B shapes), until the GPU is done:
+
+| blocks per layer | old (to INT2, 32 x one layer's time) | new, INT8 to INT4 | new, INT4 to INT2 |
+|---:|---:|---:|---:|
+| 1 | 78 | **0.8** | 0.8 |
+| 8 | 78 | **1.3** | 1.3 |
+| 64 | 81 | **5.2** | 5.1 |
+
+Whole system, 256 x (1K in, 1K out), 8 GiB KV. Every block is written at INT8 under a 6-bit budget,
+so blocks shrink all the time. Old and new code ran in the same session, one run each:
+
+| | output tok/s | blocks shrunk to INT4 / INT2, all layers |
+|---|---:|---:|
+| old code | 3,422 | 0 / 155,648 |
+| new code | **4,910** (1.43x the old) | 184,608 / 0 |
+
+- Earlier session, same GPU type, workload and memory: stock 3,530, INT4 5,356, live 6-bit (all INT4) 5,136.
+  Against those, writing at INT8 and shrinking later is 1.39x stock and 8% behind plain INT4. Half of
+  that gap is the 6-bit budget, which holds fewer tokens than INT4's 4-bit budget.
+- Blocks held 6.0 bits on average at the end and none dropped to INT2.
+- Shrinking INT8 to INT4 adds no error over writing INT4 directly (1.000x the squared error on
+  synthetic data). Model quality in this mode has not been measured.
+- All GPU tests pass. A first run (`20261227_024030/`) stopped at 23 failing tests: the PyTorch
+  reference, not the kernels, rounded some scales differently on CUDA. Fixed in `quant._scale16`.
+
 ## GPU: one Modal H100, mixed-precision caches (2026-12-27, commit `dbfd203`)
 
 Decode kernel on caches that take plain INT4's memory, so each INT8 block is paid for by two INT2
@@ -433,6 +463,7 @@ Raw files: `results/echokv_gpu/20261227_015056/`; script: `evaluation/serving/ec
 - **Shrinking blocks is slow:** `_demote_lru` takes 2.4 ms per layer for 1 or 8 blocks and 2.5 ms for
   64. Over 32 layers that is about 80 ms in one step, against 12 ms per token for stock at 8K with 16
   users. Any method that shrinks blocks often needs it batched across layers first.
+  (Done since: see the section above.)
 
 ## GPU: one Modal H100, `fast-decode` against stock, INT4 and live (2026-12-27, commit `5bacff1`)
 

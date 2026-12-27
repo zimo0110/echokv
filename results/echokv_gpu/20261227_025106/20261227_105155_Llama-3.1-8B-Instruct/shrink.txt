@@ -1,0 +1,9 @@
+one step, blocks shrunk in each of 32 layers:
+  int8->int4 x1    CPU 0.78 ms   until GPU done 0.80 ms
+  int8->int4 x8    CPU 0.97 ms   until GPU done 1.30 ms
+  int8->int4 x64   CPU 2.54 ms   until GPU done 5.22 ms
+  int4->int2 x1    CPU 0.77 ms   until GPU done 0.80 ms
+  int4->int2 x8    CPU 0.97 ms   until GPU done 1.30 ms
+  int4->int2 x64   CPU 2.51 ms   until GPU done 5.09 ms
+
+mixed-precision decode on NVIDIA H100 80GB HBM3, us per call (x plain INT4 with the same kernel)

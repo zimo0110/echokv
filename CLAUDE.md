@@ -215,10 +215,10 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | Path | Role |
 |---|---|
 | `echokv_vllm/backend.py` | vLLM backend, metadata builder, `_Staging` (per-step upload), canary schedule |
-| `echokv_vllm/tiered_cache.py` | page layout, chunk pool, LRU demotion to INT2, PyTorch oracle |
+| `echokv_vllm/tiered_cache.py` | page layout, chunk pool, which blocks shrink when it runs out, PyTorch oracle |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |
-| `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, shared loaders in `common`, startup tuning in `tune` |
+| `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, `shrink` (all layers' blocks in one launch), shared loaders in `common`, startup tuning in `tune` |
 | `echokv_vllm/canary.py`, `controller.py` | KL measurement per tier; lowest tier under tau |
 | `echokv_vllm/config.py` | every `ECHOKV_*` setting |
 | `evaluation/serving/echokv_*.py` | benchmark drivers ; shared settings in `echokv_common.py`, summary in `echokv_report.py` |
@@ -241,7 +241,7 @@ Where to dig further: `CHANGELOG.md` and `LOGS/` (session by session), `REPORT.m
 decision log, open questions), `VLLM_CHANGELOG.md` (the fork), `BENCHMARKS.md` (old run recipes and
 known gaps). They were written as the work went on, so earlier entries claim wins that later ones
 withdraw. `ARCHITECTURE.md` describes the old design: for example, its rule that existing blocks are
-never modified does not hold in the plugin, which demotes old blocks to INT2 under memory pressure.
+never modified does not hold in the plugin, which shrinks old blocks under memory pressure.
 
 Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_patches/` applied
 (read it for vLLM internals). `../echokv_old` is the original research repo, already merged here.
@@ -253,7 +253,10 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
   in the builder.
 - **Metadata a graph reads must stay in `_Staging`'s persistent buffer** at fixed offsets.
 - **A block's tier is set when it opens.** Changing a layer's tier never rewrites old blocks; only
-  memory pressure does (demotion to INT2).
+  memory pressure does (INT8 to INT4 first, INT4 to INT2 only if new blocks could not open at INT4),
+  or a policy that calls `store.shrink_blocks`.
+- **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
+  shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.
 - **Give buffers an explicit dtype.** vLLM builds layers with bf16 as the default dtype, which
   once crashed the canary.

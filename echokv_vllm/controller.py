@@ -27,8 +27,8 @@ class LayerController:
     Each canary fire updates ``ema[b]`` for every tier, then (unless frozen
     or pinned) picks the lowest tier whose EMA is below τ, falling back to
     ``max_bits``: opening blocks above what the budget sustains would only
-    push other live blocks down to INT2. The rule is re-evaluated on every fire, so a layer can
-    move up or down.
+    make other live blocks shrink. The rule is re-evaluated on every fire, so
+    a layer can move up or down.
 
     With ``tau_scaling="sqrt"``, ``τ(L) = τ0 · sqrt(max(L, L0) / L0)``: the
     budget loosens with context length beyond L0 and never tightens below τ0.

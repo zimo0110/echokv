@@ -88,10 +88,15 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
   written, and changing a layer's tier never rewrites old blocks.
   Attention reads every block at its own tier.
 * **Memory pressure:** when the pool can't give a new block its target
-  tier, the least-recently-written full blocks are requantized to INT2 in
-  place, freeing their chunks. Freed and prefix-cached blocks would
-  otherwise hold chunks forever. Only if no block can be demoted does the
-  new block open lower.
+  tier, the least-recently-written full blocks are requantized in place,
+  freeing their chunks: INT8 to INT4 first, and INT4 to INT2 only if new
+  blocks could not open even at INT4. Freed and prefix-cached blocks would
+  otherwise hold chunks forever. If that frees too little, the new blocks
+  open lower: all get INT4 before any gets INT8. The bookkeeping is done
+  on the host; `kernels/shrink.py` then moves every layer's blocks in one
+  launch, before the step's other writes. Blocks that are not full never
+  shrink, so many requests shorter than one block can still push new
+  blocks to INT2.
 * **Residual eviction:** if residual slots run out, the least-recently
   written open group is sealed. Its tokens are quantized now; any later
   tokens in that group reuse its stats, clamped. That is lossy, never
@@ -148,7 +153,7 @@ Each vLLM page (one block of `bs` tokens, one layer) is laid out as:
     decision.
 * **Controller:** keeps an EMA of δ̂ per tier and picks the lowest tier
   under τ, never above what the memory budget sustains (`ECHOKV_MAX_BITS`):
-  INT8 blocks under a 4-bit budget would push live blocks down to INT2.
+  INT8 blocks under a 4-bit budget would only make other blocks shrink.
 
 ### CUDA graphs
 

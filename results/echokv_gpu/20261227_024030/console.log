@@ -1,0 +1,140 @@
+Note that running a local entrypoint in detached mode only keeps the last triggered Modal function alive after the parent process has been killed or disconnected.
+✓ Initialized. View run at https://modal.com/apps/zoirimo/main/ap-DsLlGkllf7HNvEMYDEjjua
+Building image im-eRdhYCfShozI1J1rdt8mts
+
+=> Step 0: FROM base
+
+=> Step 1: COPY . /
+Saving image...
+Image saved, took 987.06ms
+
+Built image im-eRdhYCfShozI1J1rdt8mts in 5.77s
+
+
+Building image im-mlOnwY8UHO1zhr3NtfqV17
+
+=> Step 0: FROM base
+
+=> Step 1: RUN pip install --no-deps -e /root/echokv
+Looking in indexes: http://pypi-mirror.modal.local:5555/simple
+Obtaining file:///root/echokv
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: echokv-vllm
+  Building editable for echokv-vllm (pyproject.toml): started
+  Building editable for echokv-vllm (pyproject.toml): finished with status 'done'
+  Created wheel for echokv-vllm: filename=echokv_vllm-0.1.0-0.editable-py3-none-any.whl size=7228 sha256=b5393ce744faa1da7d7f0f544e6a54d347d6756a051acedc293411ee31c3bcda
+  Stored in directory: /tmp/pip-ephem-wheel-cache-b8tauoyd/wheels/73/da/95/883c91047f316d04f7208e7520fb8959d74623392c2ad4b87c
+Successfully built echokv-vllm
+Installing collected packages: echokv-vllm
+Successfully installed echokv-vllm-0.1.0
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
+Saving image...
+Image saved, took 1.84s
+
+Built image im-mlOnwY8UHO1zhr3NtfqV17 in 6.27s
+
+
+✓ Created objects.
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv/scripts/modal_bench_h100.py
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv
+├── ✓ Created Function bench.
+└── ✓ Created Function prefetch.
+== scripts/echokv_lambda_h100.sh on 1x H100, steps: setup check shrink pressure, timeout 0.22 h, run 20261227_024030
+== if this terminal disconnects: modal volume get echokv-results /20261227_024030 results/echokv_gpu/
+== downloading unsloth/Llama-3.1-8B-Instruct on CPU first
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+WARNING: The NVIDIA Driver was not detected.  GPU functionality will not be available.
+   Use the NVIDIA Container Toolkit to start this container with GPU support; see
+   https://docs.nvidia.com/datacenter/cloud-native/ .
+
+
+[1AFetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 10 files:  10%|█         | 1/10 [00:00<00:00,  9.50it/s]
+[1AFetching 10 files:  60%|██████    | 6/10 [00:01<00:01,  3.68it/s]
+[1AFetching 10 files:  70%|███████   | 7/10 [00:10<00:06,  2.01s/it]
+[1AFetching 10 files:  80%|████████  | 8/10 [00:28<00:11,  5.52s/it]
+[1AFetching 10 files:  90%|█████████ | 9/10 [00:29<00:04,  4.38s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:29<00:00,  3.41s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:29<00:00,  2.97s/it]
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+index, name, memory.total [MiB], driver_version
+0, NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10
+
+[1AFetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 1769.58it/s]
+== unit (10:41)
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_decode.txt <==
+.........................                                                [100%]
+25 passed in 54.70s
+
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_prefill_write.txt <==
+..........................                                               [100%]
+26 passed in 18.23s
+
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_rest.txt <==
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape0]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape1]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape2]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape3]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[False]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[True]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[2-40]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[4-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[6-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[8-60]
+23 failed, 70 passed, 5 skipped in 31.85s
+== e2e (10:42)
+.                                                                        [100%]
+1 passed in 70.86s (0:01:10)
+.                                                                        [100%]
+1 passed in 101.01s (0:01:41)
+.                                                                        [100%]
+1 passed in 101.22s (0:01:41)
+.                                                                        [100%]
+1 passed in 107.71s (0:01:47)
+.                                                                        [100%]
+1 passed in 141.48s (0:02:21)
+Checks failed (unit): stopping before the benchmarks. Logs: results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/. FORCE=1 runs them anyway.
+✓ Finished downloading files to local!
+== results: /Users/zoir/dev/echokv/echokv/results/echokv_gpu/20261227_024030/

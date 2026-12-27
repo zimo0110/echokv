@@ -23,6 +23,17 @@ SUPPORTED_BITS = (2, 4, 8)
 _FP16_TINY = float(torch.finfo(torch.float16).tiny)
 
 
+def _scale16(span: torch.Tensor, levels: int) -> torch.Tensor:
+    """``span / levels`` in fp32, then fp16, the same on every device as in the Triton kernels.
+
+    The divisor is a tensor on purpose: on CUDA, PyTorch turns division by a Python number into
+    multiplication by its reciprocal, which rounds differently. Values that were quantized before
+    often sit exactly between two fp16 numbers, where that changes the stored scale.
+    """
+    div = torch.full((), levels, dtype=torch.float32, device=span.device)
+    return (span / div).clamp_min(_FP16_TINY).to(torch.float16)
+
+
 def quantize(
     x: torch.Tensor, bits: int, group_size: int
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -40,7 +51,7 @@ def quantize(
     xg = x.float().reshape(*x.shape[:-1], d // group_size, group_size)
     mn16 = xg.amin(dim=-1).to(torch.float16)
     mn = mn16.float()
-    scale16 = ((xg.amax(dim=-1) - mn) / levels).clamp_min(_FP16_TINY).to(torch.float16)
+    scale16 = _scale16(xg.amax(dim=-1) - mn, levels)
     q = torch.round((xg - mn.unsqueeze(-1)) / scale16.float().unsqueeze(-1)).clamp_(0, levels)
     return q.reshape(x.shape).to(torch.uint8), scale16, mn16
 
@@ -65,7 +76,7 @@ def stats_along(x: torch.Tensor, bits: int, dim: int) -> tuple[torch.Tensor, tor
     levels = (1 << bits) - 1
     xf = x.float()
     mn16 = xf.amin(dim=dim).to(torch.float16)
-    scale16 = ((xf.amax(dim=dim) - mn16.float()) / levels).clamp_min(_FP16_TINY).to(torch.float16)
+    scale16 = _scale16(xf.amax(dim=dim) - mn16.float(), levels)
     return scale16, mn16
 
 

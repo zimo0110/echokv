@@ -1,0 +1,24 @@
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_decode.txt <==
+.........................                                                [100%]
+25 passed in 54.70s
+
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_prefill_write.txt <==
+..........................                                               [100%]
+26 passed in 18.23s
+
+==> results/echokv_gpu/20261227_104111_Llama-3.1-8B-Instruct/unit_rest.txt <==
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape0]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape1]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape2]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape3]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[False]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[True]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[2-40]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[4-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[6-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[8-60]
+23 failed, 70 passed, 5 skipped in 31.85s

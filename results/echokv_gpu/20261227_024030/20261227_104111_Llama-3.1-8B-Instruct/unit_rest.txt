@@ -1,0 +1,1229 @@
+.....................................FF.FFFF..F..FFFFFFFFFF......FFFFFF. [ 73%]
+.....................sssss                                               [100%]
+=================================== FAILURES ===================================
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape0-8-4] ________
+
+shape = (2, 64, 64, 32, 32), old = 8, new = 4
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f292d7a70>
+shape = (2, 64, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ..., -1.2341,  1.8197, -0.5515],
+         [-0.5692,  0.9200,  1.1108,  ...,  1.1...22,  0.3436, -0.3445],
+         [-0.0718,  0.8205, -0.0775,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.8752, -1.5185, -0.3308,  ...,  1.7800, -0.6938, -1.0118],
+         [-1.8809, -1.2702,  0.7522,  ...,  0.0...25,  0.1927, -1.7791],
+         [ 0.2616, -0.6161,  1.2074,  ...,  0.6683, -0.5074, -0.6470]]],
+       device='cuda:0')
+tiers = [8]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 31 / 8192 (0.4%)
+E           Greatest absolute difference: 0.014190673828125 at index (23, 1, 3)
+E           Greatest relative difference: 0.00034507387317717075 at index (23, 1, 3)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape0-8-2] ________
+
+shape = (2, 64, 64, 32, 32), old = 8, new = 2
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f290fb3e0>
+shape = (2, 64, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ..., -1.2341,  1.8197, -0.5515],
+         [-0.5692,  0.9200,  1.1108,  ...,  1.1...22,  0.3436, -0.3445],
+         [-0.0718,  0.8205, -0.0775,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.8752, -1.5185, -0.3308,  ...,  1.7800, -0.6938, -1.0118],
+         [-1.8809, -1.2702,  0.7522,  ...,  0.0...25,  0.1927, -1.7791],
+         [ 0.2616, -0.6161,  1.2074,  ...,  0.6683, -0.5074, -0.6470]]],
+       device='cuda:0')
+tiers = [8]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 31 / 8192 (0.4%)
+E           Greatest absolute difference: 0.014190673828125 at index (23, 1, 3)
+E           Greatest relative difference: 0.00034507387317717075 at index (23, 1, 3)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape1-8-4] ________
+
+shape = (8, 128, 64, 32, 32), old = 8, new = 4
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f293a6030>
+shape = (8, 128, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ...,  1.1648,  0.9234,  1.3873],
+         [-0.8834, -0.4189, -0.8048,  ...,  0.1...84, -1.4665,  0.0390],
+         [-0.0796,  1.2486,  0.2076,  ...,  0.1389,  0.2619, -1.4578]]],
+       device='cuda:0')
+v = tensor([[[ 5.0194e-02, -6.7911e-02,  3.9716e-01,  ...,  5.6807e-01,
+          -1.7560e-01, -1.7659e-01],
+         [-1....     [-3.6739e-01, -1.6354e+00, -1.0109e+00,  ..., -1.1363e+00,
+           1.6970e+00, -2.0537e+00]]], device='cuda:0')
+tiers = [8]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 31 / 65536 (0.0%)
+E           Greatest absolute difference: 0.00948333740234375 at index (41, 4, 83)
+E           Greatest relative difference: 0.04065040498971939 at index (32, 4, 83)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape1-8-2] ________
+
+shape = (8, 128, 64, 32, 32), old = 8, new = 2
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2912d400>
+shape = (8, 128, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ...,  1.1648,  0.9234,  1.3873],
+         [-0.8834, -0.4189, -0.8048,  ...,  0.1...84, -1.4665,  0.0390],
+         [-0.0796,  1.2486,  0.2076,  ...,  0.1389,  0.2619, -1.4578]]],
+       device='cuda:0')
+v = tensor([[[ 5.0194e-02, -6.7911e-02,  3.9716e-01,  ...,  5.6807e-01,
+          -1.7560e-01, -1.7659e-01],
+         [-1....     [-3.6739e-01, -1.6354e+00, -1.0109e+00,  ..., -1.1363e+00,
+           1.6970e+00, -2.0537e+00]]], device='cuda:0')
+tiers = [8]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 31 / 65536 (0.0%)
+E           Greatest absolute difference: 0.00948333740234375 at index (41, 4, 83)
+E           Greatest relative difference: 0.04065040498971939 at index (32, 4, 83)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape1-4-2] ________
+
+shape = (8, 128, 64, 32, 32), old = 4, new = 2
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2912dbb0>
+shape = (8, 128, 64, 32, 32), b = 1
+k = tensor([[[ 1.9297e-02,  4.0890e-01,  1.3441e-01,  ..., -6.3604e-01,
+          -1.3135e+00,  8.4094e-01],
+         [ 9....     [ 6.0090e-01, -5.5103e-01,  2.9493e-01,  ..., -1.8353e+00,
+           1.0419e+00, -6.3212e-01]]], device='cuda:0')
+v = tensor([[[-1.5147, -0.3247, -0.4460,  ..., -1.4243,  0.7248, -0.3816],
+         [-0.0419,  0.0593, -0.3878,  ...,  0.8...43,  0.6600, -0.3403],
+         [ 0.0434, -0.0186, -1.5266,  ..., -0.1892, -0.8235, -0.7678]]],
+       device='cuda:0')
+tiers = [4, 2]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 29 / 65536 (0.0%)
+E           Greatest absolute difference: 0.0029296875 at index (32, 2, 108)
+E           Greatest relative difference: 0.005681818351149559 at index (33, 2, 108)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape2-8-4] ________
+
+shape = (1, 128, 32, 16, 64), old = 8, new = 4
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2912f3e0>
+shape = (1, 128, 32, 16, 64), b = 1
+k = tensor([[[ 1.9476,  1.0077, -0.1007,  ..., -0.1600,  1.0375,  1.2084]],
+
+        [[ 1.3706, -0.0510,  2.6697,  ...,  1..., -0.8428, -1.2050]],
+
+        [[-1.6555,  0.7469,  1.6022,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.3843, -0.0798, -2.1256,  ...,  1.1045, -0.8305,  0.6528]],
+
+        [[ 0.9803, -0.0323, -1.0961,  ..., -0..., -1.5128, -0.6833]],
+
+        [[ 1.0760, -0.2334, -0.1382,  ..., -1.3325,  0.2952,  1.1254]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 119 / 4096 (2.9%)
+E           Greatest absolute difference: 0.003662109375 at index (4, 0, 67)
+E           Greatest relative difference: 0.08256880939006805 at index (0, 0, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______ test_shrink_matches_oracle_and_touches_nothing_else[shape3-8-4] ________
+
+shape = (3, 32, 128, 64, 16), old = 8, new = 4
+
+    @pytest.mark.parametrize("old,new", [(8, 4), (8, 2), (4, 2)])
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_shrink_matches_oracle_and_touches_nothing_else(shape, old, new):
+        bs = shape[2]
+        (st,), buf = layers(shape, 8, 6, pad=48)
+        k, v = data(shape, 6, 0)
+        order = torch.tensor([4, 1, 5, 0, 3, 2], device=DEVICE)  # chunks end up in other blocks' pages
+        for b in order.tolist():
+            st.write(k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], b * bs + torch.arange(bs, device=DEVICE), old)
+        before, free = buf.clone(), st.pool_free
+        st.shrink_blocks([1, 4], new)
+        assert st.pool_free == free + 2 * (NEXTRA[old] - NEXTRA[new])
+        assert torch.equal(buf, before)  # queued only
+        shrink.flush([st])
+        for b in range(6):
+>           check(st, shape, b, k[b * bs : (b + 1) * bs], v[b * bs : (b + 1) * bs], [old, new] if b in (1, 4) else [old])
+
+tests/echokv_vllm/test_shrink.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f291201a0>
+shape = (3, 32, 128, 64, 16), b = 1
+k = tensor([[[-1.0890, -0.9528,  0.1688,  ...,  0.1317,  1.2962, -0.1618],
+         [-1.3399, -1.5578, -1.7079,  ...,  0.4...12,  0.0978, -0.0113],
+         [ 0.0959,  1.1339,  2.3628,  ..., -0.5943, -0.9046,  1.0126]]],
+       device='cuda:0')
+v = tensor([[[ 1.1971, -2.5298,  0.1538,  ..., -0.5776,  0.0490, -0.2495],
+         [-1.0072, -1.1574, -1.2959,  ...,  0.4...31, -1.6860, -1.0346],
+         [-1.0516, -0.4667,  0.0533,  ...,  0.0179,  1.0757,  0.0154]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 628 / 12288 (5.1%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 2, 15)
+E           Greatest relative difference: 0.36000001430511475 at index (95, 2, 27)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+____________________ test_all_layers_in_one_batch[4-False] _____________________
+
+mem_bits = 4, block_outer = False
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2910a300>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_____________________ test_all_layers_in_one_batch[4-True] _____________________
+
+mem_bits = 4, block_outer = True
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2917b860>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+____________________ test_all_layers_in_one_batch[6-False] _____________________
+
+mem_bits = 6, block_outer = False
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2917b2f0>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_____________________ test_all_layers_in_one_batch[6-True] _____________________
+
+mem_bits = 6, block_outer = True
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2935df40>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+____________________ test_all_layers_in_one_batch[8-False] _____________________
+
+mem_bits = 8, block_outer = False
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2911d280>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_____________________ test_all_layers_in_one_batch[8-True] _____________________
+
+mem_bits = 8, block_outer = True
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    @pytest.mark.parametrize("mem_bits", [4, 6, 8])
+    def test_all_layers_in_one_batch(mem_bits, block_outer):
+        """Layers shrink different blocks to different tiers in one batch, split over several launches."""
+        shape = SHAPES[0]
+        bs = shape[2]
+        stores, buf = layers(shape, mem_bits, 9, count=3, block_outer=block_outer)
+        tiers = [[8, 4, 2][:: 1 if i % 2 else -1] for i in range(3)]
+        plan = {}
+        for i, st in enumerate(stores):
+            for b in range(4):
+                k, v = data(shape, 1, 10 * i + b)
+                old = 8 if (b + i) % 3 == 0 else 4
+                st.write(k, v, b * bs + torch.arange(bs, device=DEVICE), old)
+                old = int(st._tag_h[b])
+                new = tiers[i][b % 3]
+                plan[i, b] = (k, v, [old, new] if new < old else [old])
+        for (i, b), (_, _, ts) in plan.items():
+            if len(ts) == 2:
+                stores[i].shrink_blocks([b], ts[1])
+        batches = shrink.collect(stores)
+        assert len(batches) == 1 and len(batches[0].rows) == sum(len(ts) == 2 for *_, ts in plan.values()) >= 4
+        entry = stores[0].layout.offsets["data"] - stores[0].layout.offsets["v_stats"] + 2 * stores[0].layout.chunk_bytes
+        with mock.patch.object(shrink, "SCRATCH_BYTES", 2 * entry):
+            shrink.apply(batches[0])
+        for (i, b), (k, v, ts) in plan.items():
+>           check(stores[i], shape, b, k, v, ts)
+
+tests/echokv_vllm/test_shrink.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2911caa0>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-2.3858e-01, -1.0934e+00,  1.5585e-01,  ...,  8.6560e-01,
+          -2.4925e+00, -1.6823e+00],
+         [-8....     [-1.1421e+00, -2.2941e-03, -7.4239e-01,  ...,  1.2051e+00,
+          -1.0591e+00,  6.5184e-01]]], device='cuda:0')
+v = tensor([[[-0.0577, -0.0454,  0.7320,  ..., -1.3456, -0.1393, -0.8911],
+         [ 1.1969, -0.1406,  0.3040,  ...,  0.4...37, -1.6045,  0.6702],
+         [ 0.7403, -0.3315,  0.8228,  ...,  0.0625, -0.5403, -0.1080]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 246 / 8192 (3.0%)
+E           Greatest absolute difference: 0.003662109375 at index (16, 1, 1)
+E           Greatest relative difference: 0.5 at index (37, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_____________ test_triton_writes_the_same_bytes_as_pytorch[shape0] _____________
+
+shape = (2, 64, 64, 32, 32)
+
+    @pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_triton_writes_the_same_bytes_as_pytorch(shape):
+        bs = shape[2]
+        out = []
+        for off in ("0", "1"):
+            (st,), buf = layers(shape, 6, 5)
+            k, v = data(shape, 3, 1)
+            k[0, 0, 0], v[1, 0, 1] = 60000.0, -60000.0  # near fp16's limit
+            v[2] = 1.25  # constant groups: the smallest scale
+            st.write(k, v, torch.arange(3 * bs, device=DEVICE), 8)
+            st.shrink_blocks([0, 2], 4)
+            st.shrink_blocks([1], 2)
+            with mock.patch.dict(os.environ, ECHOKV_DISABLE_TRITON=off):
+                shrink.flush([st])
+            out.append(buf)
+>       assert torch.equal(*out)
+E       AssertionError: assert False
+E        +  where False = <built-in method equal of type object at 0x2b2cbd8bff20>(*[tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8), tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8)])
+E        +    where <built-in method equal of type object at 0x2b2cbd8bff20> = torch.equal
+
+tests/echokv_vllm/test_shrink.py:148: AssertionError
+_____________ test_triton_writes_the_same_bytes_as_pytorch[shape1] _____________
+
+shape = (8, 128, 64, 32, 32)
+
+    @pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_triton_writes_the_same_bytes_as_pytorch(shape):
+        bs = shape[2]
+        out = []
+        for off in ("0", "1"):
+            (st,), buf = layers(shape, 6, 5)
+            k, v = data(shape, 3, 1)
+            k[0, 0, 0], v[1, 0, 1] = 60000.0, -60000.0  # near fp16's limit
+            v[2] = 1.25  # constant groups: the smallest scale
+            st.write(k, v, torch.arange(3 * bs, device=DEVICE), 8)
+            st.shrink_blocks([0, 2], 4)
+            st.shrink_blocks([1], 2)
+            with mock.patch.dict(os.environ, ECHOKV_DISABLE_TRITON=off):
+                shrink.flush([st])
+            out.append(buf)
+>       assert torch.equal(*out)
+E       AssertionError: assert False
+E        +  where False = <built-in method equal of type object at 0x2b2cbd8bff20>(*[tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8), tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8)])
+E        +    where <built-in method equal of type object at 0x2b2cbd8bff20> = torch.equal
+
+tests/echokv_vllm/test_shrink.py:148: AssertionError
+_____________ test_triton_writes_the_same_bytes_as_pytorch[shape2] _____________
+
+shape = (1, 128, 32, 16, 64)
+
+    @pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_triton_writes_the_same_bytes_as_pytorch(shape):
+        bs = shape[2]
+        out = []
+        for off in ("0", "1"):
+            (st,), buf = layers(shape, 6, 5)
+            k, v = data(shape, 3, 1)
+            k[0, 0, 0], v[1, 0, 1] = 60000.0, -60000.0  # near fp16's limit
+            v[2] = 1.25  # constant groups: the smallest scale
+            st.write(k, v, torch.arange(3 * bs, device=DEVICE), 8)
+            st.shrink_blocks([0, 2], 4)
+            st.shrink_blocks([1], 2)
+            with mock.patch.dict(os.environ, ECHOKV_DISABLE_TRITON=off):
+                shrink.flush([st])
+            out.append(buf)
+>       assert torch.equal(*out)
+E       AssertionError: assert False
+E        +  where False = <built-in method equal of type object at 0x2b2cbd8bff20>(*[tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8), tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8)])
+E        +    where <built-in method equal of type object at 0x2b2cbd8bff20> = torch.equal
+
+tests/echokv_vllm/test_shrink.py:148: AssertionError
+_____________ test_triton_writes_the_same_bytes_as_pytorch[shape3] _____________
+
+shape = (3, 32, 128, 64, 16)
+
+    @pytest.mark.skipif(not TRITON_OK, reason="needs CUDA or TRITON_INTERPRET=1")
+    @pytest.mark.parametrize("shape", SHAPES)
+    def test_triton_writes_the_same_bytes_as_pytorch(shape):
+        bs = shape[2]
+        out = []
+        for off in ("0", "1"):
+            (st,), buf = layers(shape, 6, 5)
+            k, v = data(shape, 3, 1)
+            k[0, 0, 0], v[1, 0, 1] = 60000.0, -60000.0  # near fp16's limit
+            v[2] = 1.25  # constant groups: the smallest scale
+            st.write(k, v, torch.arange(3 * bs, device=DEVICE), 8)
+            st.shrink_blocks([0, 2], 4)
+            st.shrink_blocks([1], 2)
+            with mock.patch.dict(os.environ, ECHOKV_DISABLE_TRITON=off):
+                shrink.flush([st])
+            out.append(buf)
+>       assert torch.equal(*out)
+E       AssertionError: assert False
+E        +  where False = <built-in method equal of type object at 0x2b2cbd8bff20>(*[tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8), tensor([171, 171, 171,  ..., 171, 171, 171], device='cuda:0',\n       dtype=torch.uint8)])
+E        +    where <built-in method equal of type object at 0x2b2cbd8bff20> = torch.equal
+
+tests/echokv_vllm/test_shrink.py:148: AssertionError
+_______________ test_backend_step_runs_the_queued_shrinks[False] _______________
+
+block_outer = False
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    def test_backend_step_runs_the_queued_shrinks(block_outer):
+        """``EchoKVMetadataBuilder._plan``, the path vLLM takes: shrinks travel with the step's
+        upload (longer than its reserved tail here) and run before the new blocks' writes."""
+        pytest.importorskip("vllm")
+        from echokv_vllm import backend
+    
+        shape, n = SHAPES[0], 6
+        bs, kg = shape[2], shape[3]
+        stores, _ = layers(shape, 6, n, count=3, block_outer=block_outer)  # 12 spare chunks: 4 blocks at INT8
+        shared = stores[0].shared
+        for st in stores[1:]:
+            st.shared, st.planner, st.res_group, st.block_res = shared, shared.planner, shared.res_group, shared.block_res
+        step = types.SimpleNamespace(
+            shared=shared,
+            _impls=[types.SimpleNamespace(store=st, controller=types.SimpleNamespace(bits=8)) for st in stores],
+            _staging=backend._Staging(2 * bs, 2, 3 + kg, 8, torch.device(DEVICE)),
+        )
+        none = np.zeros(0, dtype=np.int64)
+        kv = [data(shape, n, seed) for seed in range(len(stores))]
+        for blocks in ([0], [1], [2], [3], [4], [5]):
+            slots = torch.cat([b * bs + torch.arange(bs) for b in blocks])
+            write, _, _ = backend.EchoKVMetadataBuilder._plan(step, slots, np.zeros(2, dtype=np.int64), (none, none, none))
+            for st, (k, v) in zip(stores, kv):
+                st.apply(write, k[slots], v[slots])
+        # Blocks 4 and 5 need 6 chunks and find none free: the 3 oldest give 2 each.
+        for st, (k, v) in zip(stores, kv):
+            assert st.tiers_in_sync() and st.squeezed_blocks == 3 and st.demoted_blocks == 0
+            for b in range(n):
+                pick = slice(b * bs, (b + 1) * bs)
+>               check(st, shape, b, k[pick], v[pick], [8, 4] if b < 3 else [8])
+
+tests/echokv_vllm/test_shrink.py:244: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2aa60230>
+shape = (2, 64, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ..., -1.2341,  1.8197, -0.5515],
+         [-0.5692,  0.9200,  1.1108,  ...,  1.1...22,  0.3436, -0.3445],
+         [-0.0718,  0.8205, -0.0775,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.8752, -1.5185, -0.3308,  ...,  1.7800, -0.6938, -1.0118],
+         [-1.8809, -1.2702,  0.7522,  ...,  0.0...25,  0.1927, -1.7791],
+         [ 0.2616, -0.6161,  1.2074,  ...,  0.6683, -0.5074, -0.6470]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 61 / 8192 (0.7%)
+E           Greatest absolute difference: 0.003662109375 at index (59, 0, 56)
+E           Greatest relative difference: 0.06382978707551956 at index (32, 0, 56)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______________ test_backend_step_runs_the_queued_shrinks[True] ________________
+
+block_outer = True
+
+    @pytest.mark.parametrize("block_outer", [False, True])
+    def test_backend_step_runs_the_queued_shrinks(block_outer):
+        """``EchoKVMetadataBuilder._plan``, the path vLLM takes: shrinks travel with the step's
+        upload (longer than its reserved tail here) and run before the new blocks' writes."""
+        pytest.importorskip("vllm")
+        from echokv_vllm import backend
+    
+        shape, n = SHAPES[0], 6
+        bs, kg = shape[2], shape[3]
+        stores, _ = layers(shape, 6, n, count=3, block_outer=block_outer)  # 12 spare chunks: 4 blocks at INT8
+        shared = stores[0].shared
+        for st in stores[1:]:
+            st.shared, st.planner, st.res_group, st.block_res = shared, shared.planner, shared.res_group, shared.block_res
+        step = types.SimpleNamespace(
+            shared=shared,
+            _impls=[types.SimpleNamespace(store=st, controller=types.SimpleNamespace(bits=8)) for st in stores],
+            _staging=backend._Staging(2 * bs, 2, 3 + kg, 8, torch.device(DEVICE)),
+        )
+        none = np.zeros(0, dtype=np.int64)
+        kv = [data(shape, n, seed) for seed in range(len(stores))]
+        for blocks in ([0], [1], [2], [3], [4], [5]):
+            slots = torch.cat([b * bs + torch.arange(bs) for b in blocks])
+            write, _, _ = backend.EchoKVMetadataBuilder._plan(step, slots, np.zeros(2, dtype=np.int64), (none, none, none))
+            for st, (k, v) in zip(stores, kv):
+                st.apply(write, k[slots], v[slots])
+        # Blocks 4 and 5 need 6 chunks and find none free: the 3 oldest give 2 each.
+        for st, (k, v) in zip(stores, kv):
+            assert st.tiers_in_sync() and st.squeezed_blocks == 3 and st.demoted_blocks == 0
+            for b in range(n):
+                pick = slice(b * bs, (b + 1) * bs)
+>               check(st, shape, b, k[pick], v[pick], [8, 4] if b < 3 else [8])
+
+tests/echokv_vllm/test_shrink.py:244: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2aa90050>
+shape = (2, 64, 64, 32, 32), b = 0
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ..., -1.2341,  1.8197, -0.5515],
+         [-0.5692,  0.9200,  1.1108,  ...,  1.1...22,  0.3436, -0.3445],
+         [-0.0718,  0.8205, -0.0775,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.8752, -1.5185, -0.3308,  ...,  1.7800, -0.6938, -1.0118],
+         [-1.8809, -1.2702,  0.7522,  ...,  0.0...25,  0.1927, -1.7791],
+         [ 0.2616, -0.6161,  1.2074,  ...,  0.6683, -0.5074, -0.6470]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 61 / 8192 (0.7%)
+E           Greatest absolute difference: 0.003662109375 at index (59, 0, 56)
+E           Greatest relative difference: 0.06382978707551956 at index (32, 0, 56)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______________ test_random_traffic_never_mixes_up_chunks[2-40] ________________
+
+mem_bits = 2, steps = 40
+
+    @pytest.mark.parametrize("mem_bits,steps", [(2, 40), (4, 120), (6, 120), (8, 60)])
+    def test_random_traffic_never_mixes_up_chunks(mem_bits, steps):
+        """Three layers, random prefills, decodes, block reuse, tiers and explicit shrinks. After every
+        step each chunk has one owner, and contents equal the round trips each block went through."""
+        shape = SHAPES[0]
+        h, d, bs, kg, _ = shape
+        n = 10
+        stores, _ = layers(shape, mem_bits, n, count=3)
+        rng = np.random.default_rng(mem_bits)
+        fill = np.zeros(n, dtype=int)
+        keys = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        vals = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        history = [track(st) for st in stores]
+        for step in range(steps):
+            rows = []
+            for b in rng.choice(n, size=rng.integers(1, 4), replace=False):
+                fill[b] %= bs  # a full block is reused by another request
+                m = min(int(rng.choice([1, 40, bs, bs] if fill[b] == 0 else [1, 5, bs])), bs - fill[b])
+                rows.append(b * bs + np.arange(fill[b], fill[b] + m))
+                fill[b] += m
+            at = torch.from_numpy(np.concatenate(rows)).to(DEVICE)
+            for i, st in enumerate(stores):
+                k, v = data(shape, 3, 1000 * step + i)
+                k, v = k[: at.numel()], v[: at.numel()]
+                keys[i][at // bs, at % bs], vals[i][at // bs, at % bs] = k, v
+                st.write(k, v, at, int(rng.choice([2, 4, 8, 8])))
+                full = [b for b in st.shared.full_blocks_lru().tolist() if st._tag_h[b] > 2]
+                if full and rng.random() < 0.3:
+                    b = int(rng.choice(full))
+                    st.shrink_blocks([b], 2 if st._tag_h[b] == 4 else int(rng.choice([2, 4])))
+                    # Now, or together with the next step's writes.
+                    if rng.random() < 0.5:
+                        shrink.flush(stores)
+                kc = st.layout.chunks_per_page
+                owned = [c for b in range(n) for c in st._table_h[b, : NEXTRA[int(st._tag_h[b])]].tolist()]
+                assert sorted(owned + st._free) == [c for c in range(n * kc) if c % kc]
+            if step % 10 == 9:
+                shrink.flush(stores)
+                for i, st in enumerate(stores):
+                    assert torch.equal(st.tag.cpu(), torch.from_numpy(st._tag_h))
+                    for b in np.flatnonzero(fill == bs).tolist():
+>                       check(st, shape, b, keys[i][b], vals[i][b], history[i][b])
+
+tests/echokv_vllm/test_shrink.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f291c45c0>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[-0.8768,  1.6119,  0.2441,  ...,  0.5065,  0.7086, -0.8245],
+         [-0.3811,  2.0907, -0.0383,  ...,  0.7...76, -0.0948,  0.4081],
+         [ 0.9040, -1.0427, -1.0157,  ..., -1.9486, -1.3008,  0.1898]]],
+       device='cuda:0')
+v = tensor([[[ 0.5441, -1.5448,  3.3555,  ...,  0.7298,  1.2534,  1.8266],
+         [-1.9963, -1.4388, -0.4660,  ...,  1.4...45,  0.1025, -0.2460],
+         [ 0.0815, -0.5838, -0.4097,  ...,  2.5932,  0.5763, -0.6880]]],
+       device='cuda:0')
+tiers = [2]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 31 / 8192 (0.4%)
+E           Greatest absolute difference: 0.0029296875 at index (41, 1, 16)
+E           Greatest relative difference: 0.0055555556900799274 at index (33, 1, 16)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______________ test_random_traffic_never_mixes_up_chunks[4-120] _______________
+
+mem_bits = 4, steps = 120
+
+    @pytest.mark.parametrize("mem_bits,steps", [(2, 40), (4, 120), (6, 120), (8, 60)])
+    def test_random_traffic_never_mixes_up_chunks(mem_bits, steps):
+        """Three layers, random prefills, decodes, block reuse, tiers and explicit shrinks. After every
+        step each chunk has one owner, and contents equal the round trips each block went through."""
+        shape = SHAPES[0]
+        h, d, bs, kg, _ = shape
+        n = 10
+        stores, _ = layers(shape, mem_bits, n, count=3)
+        rng = np.random.default_rng(mem_bits)
+        fill = np.zeros(n, dtype=int)
+        keys = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        vals = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        history = [track(st) for st in stores]
+        for step in range(steps):
+            rows = []
+            for b in rng.choice(n, size=rng.integers(1, 4), replace=False):
+                fill[b] %= bs  # a full block is reused by another request
+                m = min(int(rng.choice([1, 40, bs, bs] if fill[b] == 0 else [1, 5, bs])), bs - fill[b])
+                rows.append(b * bs + np.arange(fill[b], fill[b] + m))
+                fill[b] += m
+            at = torch.from_numpy(np.concatenate(rows)).to(DEVICE)
+            for i, st in enumerate(stores):
+                k, v = data(shape, 3, 1000 * step + i)
+                k, v = k[: at.numel()], v[: at.numel()]
+                keys[i][at // bs, at % bs], vals[i][at // bs, at % bs] = k, v
+                st.write(k, v, at, int(rng.choice([2, 4, 8, 8])))
+                full = [b for b in st.shared.full_blocks_lru().tolist() if st._tag_h[b] > 2]
+                if full and rng.random() < 0.3:
+                    b = int(rng.choice(full))
+                    st.shrink_blocks([b], 2 if st._tag_h[b] == 4 else int(rng.choice([2, 4])))
+                    # Now, or together with the next step's writes.
+                    if rng.random() < 0.5:
+                        shrink.flush(stores)
+                kc = st.layout.chunks_per_page
+                owned = [c for b in range(n) for c in st._table_h[b, : NEXTRA[int(st._tag_h[b])]].tolist()]
+                assert sorted(owned + st._free) == [c for c in range(n * kc) if c % kc]
+            if step % 10 == 9:
+                shrink.flush(stores)
+                for i, st in enumerate(stores):
+                    assert torch.equal(st.tag.cpu(), torch.from_numpy(st._tag_h))
+                    for b in np.flatnonzero(fill == bs).tolist():
+>                       check(st, shape, b, keys[i][b], vals[i][b], history[i][b])
+
+tests/echokv_vllm/test_shrink.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f291d4950>
+shape = (2, 64, 64, 32, 32), b = 7
+k = tensor([[[-1.1258, -1.1524, -0.2506,  ..., -1.2341,  1.8197, -0.5515],
+         [-0.5692,  0.9200,  1.1108,  ...,  1.1...22,  0.3436, -0.3445],
+         [-0.0718,  0.8205, -0.0775,  ..., -0.7476, -1.0687, -0.1856]]],
+       device='cuda:0')
+v = tensor([[[ 0.3909,  0.7654, -0.2531,  ..., -0.3234,  0.6719,  0.8665],
+         [ 0.7280,  1.1185, -1.5551,  ..., -0.6...47,  1.6209,  0.3925],
+         [ 0.8715,  1.3576, -1.3412,  ..., -1.3325,  0.2952,  1.1254]]],
+       device='cuda:0')
+tiers = [8, 4, 2]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 57 / 8192 (0.7%)
+E           Greatest absolute difference: 0.0029296875 at index (35, 0, 18)
+E           Greatest relative difference: 0.0035335689317435026 at index (33, 0, 18)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______________ test_random_traffic_never_mixes_up_chunks[6-120] _______________
+
+mem_bits = 6, steps = 120
+
+    @pytest.mark.parametrize("mem_bits,steps", [(2, 40), (4, 120), (6, 120), (8, 60)])
+    def test_random_traffic_never_mixes_up_chunks(mem_bits, steps):
+        """Three layers, random prefills, decodes, block reuse, tiers and explicit shrinks. After every
+        step each chunk has one owner, and contents equal the round trips each block went through."""
+        shape = SHAPES[0]
+        h, d, bs, kg, _ = shape
+        n = 10
+        stores, _ = layers(shape, mem_bits, n, count=3)
+        rng = np.random.default_rng(mem_bits)
+        fill = np.zeros(n, dtype=int)
+        keys = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        vals = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        history = [track(st) for st in stores]
+        for step in range(steps):
+            rows = []
+            for b in rng.choice(n, size=rng.integers(1, 4), replace=False):
+                fill[b] %= bs  # a full block is reused by another request
+                m = min(int(rng.choice([1, 40, bs, bs] if fill[b] == 0 else [1, 5, bs])), bs - fill[b])
+                rows.append(b * bs + np.arange(fill[b], fill[b] + m))
+                fill[b] += m
+            at = torch.from_numpy(np.concatenate(rows)).to(DEVICE)
+            for i, st in enumerate(stores):
+                k, v = data(shape, 3, 1000 * step + i)
+                k, v = k[: at.numel()], v[: at.numel()]
+                keys[i][at // bs, at % bs], vals[i][at // bs, at % bs] = k, v
+                st.write(k, v, at, int(rng.choice([2, 4, 8, 8])))
+                full = [b for b in st.shared.full_blocks_lru().tolist() if st._tag_h[b] > 2]
+                if full and rng.random() < 0.3:
+                    b = int(rng.choice(full))
+                    st.shrink_blocks([b], 2 if st._tag_h[b] == 4 else int(rng.choice([2, 4])))
+                    # Now, or together with the next step's writes.
+                    if rng.random() < 0.5:
+                        shrink.flush(stores)
+                kc = st.layout.chunks_per_page
+                owned = [c for b in range(n) for c in st._table_h[b, : NEXTRA[int(st._tag_h[b])]].tolist()]
+                assert sorted(owned + st._free) == [c for c in range(n * kc) if c % kc]
+            if step % 10 == 9:
+                shrink.flush(stores)
+                for i, st in enumerate(stores):
+                    assert torch.equal(st.tag.cpu(), torch.from_numpy(st._tag_h))
+                    for b in np.flatnonzero(fill == bs).tolist():
+>                       check(st, shape, b, keys[i][b], vals[i][b], history[i][b])
+
+tests/echokv_vllm/test_shrink.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2aa4e270>
+shape = (2, 64, 64, 32, 32), b = 1
+k = tensor([[[ 0.1363,  0.0970,  0.6846,  ...,  0.9679,  0.6538, -1.1785],
+         [-0.7285, -0.0093, -0.0598,  ..., -0.2...18,  0.5350, -0.6893],
+         [ 0.5098, -2.0068, -0.1139,  ..., -1.0168, -0.8968, -1.1093]]],
+       device='cuda:0')
+v = tensor([[[ 1.7818, -0.6752,  0.0621,  ..., -1.1057, -0.2797,  0.8861],
+         [-0.8155, -0.6450,  1.4932,  ..., -0.6...49, -0.1366,  0.0049],
+         [-0.5523, -2.3037,  0.4492,  ...,  0.8421, -0.3896,  0.6332]]],
+       device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 154 / 8192 (1.9%)
+E           Greatest absolute difference: 0.003662109375 at index (36, 0, 0)
+E           Greatest relative difference: 0.09090909361839294 at index (36, 0, 4)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+_______________ test_random_traffic_never_mixes_up_chunks[8-60] ________________
+
+mem_bits = 8, steps = 60
+
+    @pytest.mark.parametrize("mem_bits,steps", [(2, 40), (4, 120), (6, 120), (8, 60)])
+    def test_random_traffic_never_mixes_up_chunks(mem_bits, steps):
+        """Three layers, random prefills, decodes, block reuse, tiers and explicit shrinks. After every
+        step each chunk has one owner, and contents equal the round trips each block went through."""
+        shape = SHAPES[0]
+        h, d, bs, kg, _ = shape
+        n = 10
+        stores, _ = layers(shape, mem_bits, n, count=3)
+        rng = np.random.default_rng(mem_bits)
+        fill = np.zeros(n, dtype=int)
+        keys = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        vals = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
+        history = [track(st) for st in stores]
+        for step in range(steps):
+            rows = []
+            for b in rng.choice(n, size=rng.integers(1, 4), replace=False):
+                fill[b] %= bs  # a full block is reused by another request
+                m = min(int(rng.choice([1, 40, bs, bs] if fill[b] == 0 else [1, 5, bs])), bs - fill[b])
+                rows.append(b * bs + np.arange(fill[b], fill[b] + m))
+                fill[b] += m
+            at = torch.from_numpy(np.concatenate(rows)).to(DEVICE)
+            for i, st in enumerate(stores):
+                k, v = data(shape, 3, 1000 * step + i)
+                k, v = k[: at.numel()], v[: at.numel()]
+                keys[i][at // bs, at % bs], vals[i][at // bs, at % bs] = k, v
+                st.write(k, v, at, int(rng.choice([2, 4, 8, 8])))
+                full = [b for b in st.shared.full_blocks_lru().tolist() if st._tag_h[b] > 2]
+                if full and rng.random() < 0.3:
+                    b = int(rng.choice(full))
+                    st.shrink_blocks([b], 2 if st._tag_h[b] == 4 else int(rng.choice([2, 4])))
+                    # Now, or together with the next step's writes.
+                    if rng.random() < 0.5:
+                        shrink.flush(stores)
+                kc = st.layout.chunks_per_page
+                owned = [c for b in range(n) for c in st._table_h[b, : NEXTRA[int(st._tag_h[b])]].tolist()]
+                assert sorted(owned + st._free) == [c for c in range(n * kc) if c % kc]
+            if step % 10 == 9:
+                shrink.flush(stores)
+                for i, st in enumerate(stores):
+                    assert torch.equal(st.tag.cpu(), torch.from_numpy(st._tag_h))
+                    for b in np.flatnonzero(fill == bs).tolist():
+>                       check(st, shape, b, keys[i][b], vals[i][b], history[i][b])
+
+tests/echokv_vllm/test_shrink.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+store = <echokv_vllm.tiered_cache.TieredKVCache object at 0x2b2f2aa4a090>
+shape = (2, 64, 64, 32, 32), b = 6
+k = tensor([[[-0.8807, -1.8690,  0.6339,  ..., -1.2513, -1.0126, -1.1261],
+         [-0.1582,  0.2645, -0.1086,  ...,  0.0...52,  0.4908,  0.3626],
+         [ 0.3577,  0.1383, -0.4054,  ...,  0.1452,  0.2708, -0.1103]]],
+       device='cuda:0')
+v = tensor([[[ 6.2229e-01,  1.3843e-01, -7.3640e-01,  ..., -9.4889e-01,
+          -1.3432e+00,  5.5875e-01],
+         [-9....     [ 7.3615e-01,  1.3740e+00, -1.2530e+00,  ...,  7.1230e-01,
+          -4.5103e-01, -2.2428e-01]]], device='cuda:0')
+tiers = [8, 4]
+
+    def check(store, shape, b, k, v, tiers):
+        assert int(store.tag[b]) == int(store._tag_h[b]) == tiers[-1]
+        for got, want in zip(contents(store, b), round_trips(shape, k, v, tiers)):
+>           torch.testing.assert_close(got, want, rtol=0, atol=0)
+E           AssertionError: Tensor-likes are not equal!
+E           
+E           Mismatched elements: 61 / 8192 (0.7%)
+E           Greatest absolute difference: 0.003662109375 at index (33, 0, 43)
+E           Greatest relative difference: 0.013698630034923553 at index (27, 0, 28)
+
+tests/echokv_vllm/test_shrink.py:69: AssertionError
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape0-8-4]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape0-8-2]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape1-8-4]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape1-8-2]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape1-4-2]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape2-8-4]
+FAILED tests/echokv_vllm/test_shrink.py::test_shrink_matches_oracle_and_touches_nothing_else[shape3-8-4]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[4-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[4-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[6-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-False]
+FAILED tests/echokv_vllm/test_shrink.py::test_all_layers_in_one_batch[8-True]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape0]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape1]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape2]
+FAILED tests/echokv_vllm/test_shrink.py::test_triton_writes_the_same_bytes_as_pytorch[shape3]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[False]
+FAILED tests/echokv_vllm/test_shrink.py::test_backend_step_runs_the_queued_shrinks[True]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[2-40]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[4-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[6-120]
+FAILED tests/echokv_vllm/test_shrink.py::test_random_traffic_never_mixes_up_chunks[8-60]
+23 failed, 70 passed, 5 skipped in 31.85s

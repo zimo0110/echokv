@@ -10,7 +10,7 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
                             the budget gives every block, i.e. 8, 4, 4, 2 for
                             budgets 8, 6, 4, 2)
     ECHOKV_MAX_BITS         highest tier the controller may pick (default: 8 for budgets 8
-                            and 6, else the budget: more would demote live blocks to INT2)
+                            and 6, else the budget: more would only shrink other blocks)
     ECHOKV_FIXED_BITS       pin every layer to this tier, controller off (static baselines)
     ECHOKV_FROZEN           1 to keep tiers fixed while the canary keeps measuring
     ECHOKV_TAU0             per-layer canary KL budget (default 0.01)

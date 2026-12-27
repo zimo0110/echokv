@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# The new kernels (branch fast-decode) against stock vLLM on one rented H100,
+# e.g. a Lambda Cloud 1x H100 with a plain Ubuntu / Lambda Stack image.
+#
+# From this Mac, copy the working tree over, then run it there in tmux:
+#
+#   rsync -az --exclude .venv --exclude .venv-gpu --exclude results --exclude paper \
+#         --exclude LOGS ./ ubuntu@<ip>:echokv/
+#   ssh ubuntu@<ip>
+#   tmux new -s echokv
+#   cd echokv && bash scripts/echokv_lambda_h100.sh                       # everything, ~80 min
+#   cd echokv && STEPS="setup check kernel short" bash scripts/echokv_lambda_h100.sh   # ~25 min first look
+#
+# Back on the Mac:  rsync -az ubuntu@<ip>:echokv/results/echokv_gpu/ results/echokv_gpu/
+#
+# Lambda bills until the instance is TERMINATED, also after this script stops.
+#
+#   setup     vLLM 0.32.0 + plugin into .venv-gpu, model weights                      ~10 min
+#   check     unit tests and real-vLLM tests on this GPU; stops here if any fail       ~6 min
+#   kernel    decode kernel alone: flash-attention, new, and main's (round 7)          ~5 min
+#   profile   64 x (1K in, 128 out): GPU time per kernel                               ~5 min
+#   short     256 x (1K in, 256 out): the case EchoKV lost (0.90x)                     ~7 min
+#   out1k     256 x (1K in, 1K out): decode-heavy                                      ~5 min
+#   out8k     64 x (8K in, 1K out)                                                     ~7 min
+#   latency   serving 8K in / 256 out, 16 and 32 users                                ~10 min
+#   cap7      the same at 16 users, EchoKV held to stock's 7 running requests          ~4 min
+#   prefix    prompts sharing 8K prefixes, prefix caching on, 8 users: a set only
+#             EchoKV's cache holds (16 prefixes) and one both hold (5)                ~12 min
+#   quality   WikiText perplexity at 2K and 8K context: stock, INT8, INT4              ~9 min
+#             (TAUS="0.003 0.01" LIVE_BITS=6 adds the live controller)
+#
+# CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k and
+# latency compare; USERS="16" sets the latency step's concurrency levels.
+#
+# Every comparison runs stock in the same session with the same KV memory
+# (8 GiB; EchoKV's residual buffer counts against its share). Results and the
+# summary table: results/echokv_gpu/<date>_<model>/SUMMARY.md
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+MODEL=${MODEL:-unsloth/Llama-3.1-8B-Instruct}  # ungated mirror, no token needed
+KV=${KV_GIB:-8}
+STEPS=${STEPS:-setup check kernel profile short out1k out8k latency cap7 prefix quality}
+OUT=${OUT:-results/echokv_gpu/$(date +%Y%m%d_%H%M%S)_$(basename "$MODEL")}
+# PY=... uses a Python that already has vLLM + this plugin (scripts/modal_bench_h100.py does).
+OWN_PY=${PY:-}
+PY=${PY:-.venv-gpu/bin/python}
+BASELINE=0cb1619  # main, round 7
+read -ra CONFIGS <<< "${CONFIGS:-stock echokv-int4}"
+read -ra USERS <<< "${USERS:-16 32}"
+read -ra TAUS <<< "${TAUS:-}"
+export ECHOKV_GPU_UTIL=${ECHOKV_GPU_UTIL:-0.7} VLLM_ALLOW_INSECURE_SERIALIZATION=1
+export PATH="$PWD/.venv-gpu/bin:$HOME/.local/bin:$PATH"
+# FlashInfer's sampler compiles with nvcc on first use, which the image may not have.
+export VLLM_USE_FLASHINFER_SAMPLER=0
+mkdir -p "$OUT"
+FAILED=()
+LIMIT=(timeout -k 90 "${STEP_LIMIT:-25m}")
+
+want() { [[ " $STEPS " == *" $1 "* ]]; }
+run() {  # run <name> <command...>: log to $OUT/<name>.txt, keep going on failure
+  local name=$1; shift
+  echo "== $name ($(date +%H:%M))"
+  # A hang must not run up the bill. (Shell functions put the limit on what they start.)
+  [ "$(type -t "$1")" = function ] || set -- "${LIMIT[@]}" "$@"
+  if "$@" 2>&1 | tee "$OUT/$name.txt"; then return 0; fi
+  FAILED+=("$name"); return 1
+}
+
+command -v nvidia-smi >/dev/null || { echo "no nvidia-smi: this needs a CUDA GPU machine"; exit 1; }
+nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv | tee "$OUT/gpus.txt"
+{ git rev-parse HEAD; git status --short -- echokv_vllm evaluation scripts tests; } > "$OUT/code.txt" 2>/dev/null || true
+[ -z "${CODE_ID:-}" ] || echo "$CODE_ID" > "$OUT/code.txt"  # set by modal_bench_h100.py: its upload has no git
+git diff HEAD -- echokv_vllm evaluation/serving scripts > "$OUT/code.diff" 2>/dev/null || true
+nvidia-smi --query-gpu=name --format=csv,noheader | grep -q H100 || echo "WARNING: not an H100"
+
+# torch 2.13 is built for CUDA 13.0, which needs driver 580 or NVIDIA's
+# compatibility libraries (data center GPUs only).
+driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)
+if [ "${driver%%.*}" -lt 580 ]; then
+  echo "driver $driver is older than CUDA 13.0 needs: using cuda-compat libraries"
+  compat=$(bash scripts/cuda_compat.sh) || { echo "could not fetch cuda-compat; update the driver to 580+ instead"; exit 1; }
+  export LD_LIBRARY_PATH="$compat${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+need=()
+[ -n "$OWN_PY" ] || for tool in gcc:build-essential git:git curl:curl; do  # Triton builds its CUDA driver module with gcc
+  command -v "${tool%%:*}" >/dev/null || need+=("${tool##*:}")
+done
+if [ ${#need[@]} -gt 0 ]; then
+  { sudo apt-get update -q && sudo apt-get install -y -q "${need[@]}"; } || { echo "please install: ${need[*]}"; exit 1; }
+fi
+
+if want setup || [ ! -x "$PY" ]; then
+  [ -n "$OWN_PY" ] || SETUP_ONLY=1 bash scripts/echokv_gpu_validate.sh || exit 1
+  $PY -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], ignore_patterns=['original/*', '*.pth', '*.gguf'])" "$MODEL" \
+    || { echo "could not download $MODEL"; exit 1; }
+fi
+
+unit_tests() {  # independent parts, side by side
+  local t=tests/echokv_vllm pids=() ok=0
+  "${LIMIT[@]}" $PY -m pytest -q $t/test_decode_kernel.py > "$OUT/unit_decode.txt" 2>&1 & pids+=($!)
+  "${LIMIT[@]}" $PY -m pytest -q $t/test_prefill_kernel.py $t/test_step_path.py > "$OUT/unit_prefill_write.txt" 2>&1 & pids+=($!)
+  "${LIMIT[@]}" $PY -m pytest -q $t --ignore $t/test_decode_kernel.py --ignore $t/test_prefill_kernel.py \
+    --ignore $t/test_step_path.py > "$OUT/unit_rest.txt" 2>&1 & pids+=($!)
+  for p in "${pids[@]}"; do wait "$p" || ok=1; done
+  tail -n 15 "$OUT"/unit_decode.txt "$OUT"/unit_prefill_write.txt "$OUT"/unit_rest.txt
+  return $ok
+}
+if want check; then
+  run unit unit_tests
+  run e2e $PY -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py
+  if [ ${#FAILED[@]} -gt 0 ] && [ "${FORCE:-0}" != 1 ]; then
+    echo "Checks failed (${FAILED[*]}): stopping before the benchmarks. Logs: $OUT/. FORCE=1 runs them anyway."
+    exit 1
+  fi
+fi
+
+if want kernel; then
+  run kernel_new $PY evaluation/serving/echokv_decode_bench.py --label new --out "$OUT/kernel_new.json"
+  mkdir -p .baseline
+  # Without git history (Modal), .baseline was filled in before the upload.
+  if git archive "$BASELINE" echokv_vllm 2>/dev/null | tar -x -C .baseline 2>/dev/null \
+    || [ -d .baseline/echokv_vllm ]; then
+    run kernel_main env PYTHONPATH="$PWD/.baseline" $PY evaluation/serving/echokv_decode_bench.py --label main --out "$OUT/kernel_main.json"
+  else
+    echo "no git history here: skipping main's kernel"
+  fi
+fi
+
+want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$MODEL" --kv-cache-gib "$KV" \
+  --num-prompts 64 --input-len 1024 --output-len 128 --configs "${CONFIGS[@]}" --out "$OUT/profile.json"
+
+tput() {  # tput <name> <prompts> <in> <out> <configs...>
+  local name=$1 n=$2 i=$3 o=$4; shift 4
+  run "$name" $PY evaluation/serving/echokv_throughput.py --model "$MODEL" --kv-cache-gib "$KV" \
+    --num-prompts "$n" --input-len "$i" --output-len "$o" --configs "$@" --out "$OUT/$name.json"
+}
+want short && tput tput_1k_256 256 1024 256 stock echokv-int4 echokv-live-mem4
+want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
+want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
+
+serve() {  # serve <name> <extra args...>
+  local name=$1; shift
+  run "$name" $PY evaluation/serving/echokv_latency.py --model "$MODEL" --kv-cache-gib "$KV" \
+    --input-len 8192 --output-len 256 "$@" --out "$OUT/$name.json"
+}
+want latency && serve serve_8k --concurrency "${USERS[@]}" --prompts-per-level 4 --configs "${CONFIGS[@]}"
+want cap7 && serve serve_8k_cap7 --concurrency 16 --prompts-per-level 4 --max-num-seqs 7 --configs echokv-int4
+want prefix && serve serve_prefix_large --prefixes 16 --concurrency 8 --prompts-per-level 16 --configs stock echokv-int4
+want prefix && serve serve_prefix_small --prefixes 5 --concurrency 8 --prompts-per-level 16 --configs stock echokv-int4
+
+if want quality; then
+  q() { "${LIMIT[@]}" $PY evaluation/serving/echokv_quality_sweep.py --model "$MODEL" --dtype bfloat16 --kv-cache-mib 8192 \
+    --static 8 4 --taus "${TAUS[@]}" --mem-bits "${LIVE_BITS:-6}" --quiet "$@"; }
+  run quality_2k q --passages 32 --passage-tokens 2048 --out "$OUT/quality_2k.json"
+  run quality_8k q --passages 16 --passage-tokens 8192 --join-articles --out "$OUT/quality_8k.json"
+fi
+
+$PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
+if [ ${#FAILED[@]} -gt 0 ]; then
+  echo "Failed: ${FAILED[*]} (logs in $OUT/)"
+  exit 1
+fi

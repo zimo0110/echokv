@@ -36,11 +36,14 @@ WARMUP_PROMPTS = [
 ]
 
 
-def load_passages(n: int, tokens: int, tokenizer) -> list[list[int]]:
+def load_passages(n: int, tokens: int, tokenizer, join: bool = False) -> list[list[int]]:
     from datasets import load_dataset
 
     ds = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="test")
     articles = "".join(ds["text"]).split("\n = ")
+    if join:  # few articles are this long: cut passages from all of them back to back
+        ids = tokenizer("\n = ".join(articles)).input_ids
+        return [ids[i * tokens : (i + 1) * tokens] for i in range(min(n, len(ids) // tokens))]
     out = []
     for a in articles:
         ids = tokenizer(a).input_ids
@@ -81,7 +84,7 @@ def child(args) -> None:
         if args.warmup_tokens:
             llm.generate(WARMUP_PROMPTS, SamplingParams(temperature=0.0, max_tokens=args.warmup_tokens))
         llm.apply_model(control.reset_counters)
-    passages = load_passages(args.passages, args.passage_tokens, llm.get_tokenizer())
+    passages = load_passages(args.passages, args.passage_tokens, llm.get_tokenizer(), args.join_articles)
     outs = llm.generate(
         [{"prompt_token_ids": p} for p in passages],
         SamplingParams(max_tokens=1, prompt_logprobs=0),
@@ -134,6 +137,8 @@ def main() -> None:
     p.add_argument("--kv-cache-mib", type=int, default=512)
     p.add_argument("--passages", type=int, default=8)
     p.add_argument("--passage-tokens", type=int, default=768)
+    p.add_argument("--join-articles", action="store_true",
+                   help="cut passages from consecutive articles (needed past ~4K tokens)")
     p.add_argument("--warmup-tokens", type=int, default=128)
     p.add_argument("--static", type=int, nargs="*", default=[8, 4, 2])
     p.add_argument("--taus", type=float, nargs="*", default=[0.005, 0.01, 0.02, 0.05])

@@ -18,13 +18,7 @@ import subprocess
 import sys
 import time
 
-CONFIGS = {
-    "stock": {"ECHOKV_ENABLE": "0"},
-    "echokv-int8": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "8", "ECHOKV_FIXED_BITS": "8"},
-    "echokv-int4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4"},
-    "echokv-live-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6"},
-    "echokv-live-mem4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4"},
-}
+from echokv_common import CONFIGS, kv_cache_bytes
 
 
 def child(args) -> None:
@@ -35,7 +29,8 @@ def child(args) -> None:
         model=args.model,
         dtype=args.dtype,
         max_model_len=args.input_len + args.output_len + 64,
-        kv_cache_memory_bytes=int(args.kv_cache_gib * 2**30),
+        kv_cache_memory_bytes=kv_cache_bytes(args.child_config, args.kv_cache_gib, args.model, args.max_num_seqs, args.tp),
+        max_num_seqs=args.max_num_seqs,
         tensor_parallel_size=args.tp,
         block_size=args.block_size,
         enable_prefix_caching=False,
@@ -91,7 +86,9 @@ def main() -> None:
     p.add_argument("--enforce-eager", action="store_true")
     p.add_argument("--configs", nargs="*", default=list(CONFIGS))
     p.add_argument("--out", default="echokv_throughput.json")
+    p.add_argument("--max-num-seqs", type=int, default=256)
     p.add_argument("--child-out")
+    p.add_argument("--child-config")
     args = p.parse_args()
     if args.child_out:
         child(args)
@@ -100,7 +97,7 @@ def main() -> None:
     for name in args.configs:
         tmp = f"{args.out}.{name}.tmp"
         env = dict(os.environ, VLLM_ALLOW_INSECURE_SERIALIZATION="1", **CONFIGS[name])
-        proc = subprocess.run([sys.executable, __file__, "--child-out", tmp] + sys.argv[1:], env=env)
+        proc = subprocess.run([sys.executable, __file__, "--child-out", tmp, "--child-config", name] + sys.argv[1:], env=env)
         # vLLM can abort during teardown after finishing: the result file is the success signal.
         if not os.path.exists(tmp):
             print(f"[{name}] FAILED (exit {proc.returncode})")

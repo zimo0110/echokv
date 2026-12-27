@@ -31,7 +31,11 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv | tee "$OUT
 NGPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
 [ "$NGPU" -ge "$TP" ] || die "TP=$TP but only $NGPU GPU(s) visible"
 
-if [ ! -x .venv-gpu/bin/python ]; then
+installed() {  # an interrupted install leaves a Python without the packages
+  [ -x .venv-gpu/bin/python ] && .venv-gpu/bin/python -c \
+    'import importlib.util as u, sys; sys.exit(not (u.find_spec("vllm") and u.find_spec("echokv_vllm")))'
+}
+if ! installed; then
   echo "== installing (first run only, a few minutes)"
   export PATH="$HOME/.local/bin:$PATH"
   if ! command -v uv >/dev/null; then
@@ -41,7 +45,7 @@ if [ ! -x .venv-gpu/bin/python ]; then
       || curl -LsSf https://astral.sh/uv/install.sh | sh \
       || die "could not install uv"
   fi
-  uv venv --python 3.12 .venv-gpu || die "uv venv failed"
+  [ -x .venv-gpu/bin/python ] || uv venv --python 3.12 .venv-gpu || die "uv venv failed"
   uv pip install --python .venv-gpu/bin/python "vllm==0.32.0" datasets pytest "huggingface_hub[cli]" ninja \
     || die "installing vLLM 0.32.0 failed"
   uv pip install --python .venv-gpu/bin/python -e . || die "installing echokv_vllm failed"

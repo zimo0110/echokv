@@ -1,0 +1,43 @@
+"""What the EchoKV benchmark drivers share: configurations and the memory budget."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+# "live" = the controller picks each layer's tier under a memory budget, default tau.
+CONFIGS = {
+    "stock": {"ECHOKV_ENABLE": "0"},
+    "echokv-int8": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "8", "ECHOKV_FIXED_BITS": "8"},
+    "echokv-int4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4"},
+    "echokv-live-mem6": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "6"},
+    "echokv-live-mem4": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4"},
+}
+
+
+def is_echokv(config: str) -> bool:
+    return CONFIGS[config]["ECHOKV_ENABLE"] == "1"
+
+
+def residual_bytes(model: str, max_num_seqs: int, tp: int = 1, k_group: int = 32) -> int:
+    """Bytes per GPU of EchoKV's full-precision buffer for open K groups (outside vLLM's KV pool)."""
+    from transformers import AutoConfig
+
+    c = AutoConfig.from_pretrained(model)
+    c = getattr(c, "text_config", None) or c
+    head = getattr(c, "head_dim", None) or c.hidden_size // c.num_attention_heads
+    heads = getattr(c, "num_key_value_heads", None) or c.num_attention_heads
+    return (max_num_seqs + 17) * k_group * max(1, heads // tp) * head * 2 * c.num_hidden_layers
+
+
+def kv_cache_bytes(config: str, gib: float, model: str, max_num_seqs: int, tp: int = 1) -> int:
+    """vLLM's KV cache size for ``config``, so every configuration uses ``gib`` GiB in total.
+
+    EchoKV also keeps the residual buffer, so that much is taken off its cache.
+    """
+    total = int(gib * 2**30)
+    return total - residual_bytes(model, max_num_seqs, tp) if is_echokv(config) else total
+
+
+def vllm_bin() -> str:
+    return os.path.join(os.path.dirname(sys.executable), "vllm")

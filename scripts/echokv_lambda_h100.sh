@@ -18,6 +18,7 @@
 #   setup     vLLM 0.32.0 + plugin into .venv-gpu, model weights                      ~10 min
 #   check     unit tests and real-vLLM tests on this GPU; stops here if any fail       ~6 min
 #   kernel    decode kernel alone: flash-attention, new, and main's (round 7)          ~5 min
+#   mixed     decode kernel on caches mixing INT8, INT4 and INT2 at INT4's memory         ~3 min
 #   profile   64 x (1K in, 128 out): GPU time per kernel                               ~5 min
 #   short     256 x (1K in, 256 out): the case EchoKV lost (0.90x)                     ~7 min
 #   out1k     256 x (1K in, 1K out): decode-heavy                                      ~5 min
@@ -40,7 +41,7 @@ cd "$(dirname "$0")/.."
 
 MODEL=${MODEL:-unsloth/Llama-3.1-8B-Instruct}  # ungated mirror, no token needed
 KV=${KV_GIB:-8}
-STEPS=${STEPS:-setup check kernel profile short out1k out8k latency cap7 prefix quality}
+STEPS=${STEPS:-setup check kernel mixed profile short out1k out8k latency cap7 prefix quality}
 OUT=${OUT:-results/echokv_gpu/$(date +%Y%m%d_%H%M%S)_$(basename "$MODEL")}
 # PY=... uses a Python that already has vLLM + this plugin (scripts/modal_bench_h100.py does).
 OWN_PY=${PY:-}
@@ -127,6 +128,8 @@ if want kernel; then
     echo "no git history here: skipping main's kernel"
   fi
 fi
+
+want mixed && run mixed $PY evaluation/serving/echokv_mixed_bench.py --out "$OUT/mixed.json"
 
 want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$MODEL" --kv-cache-gib "$KV" \
   --num-prompts 64 --input-len 1024 --output-len 128 --configs "${CONFIGS[@]}" --out "$OUT/profile.json"

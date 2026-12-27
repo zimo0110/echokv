@@ -19,6 +19,7 @@
 #   check     unit tests and real-vLLM tests on this GPU; stops here if any fail       ~6 min
 #   kernel    decode kernel alone: flash-attention, new, and main's (round 7)          ~5 min
 #   mixed     decode kernel on caches mixing INT8, INT4 and INT2 at INT4's memory         ~3 min
+#   shrink    only the shrinking part of "mixed" (not in the default steps)              ~1 min
 #   pressure  256 x (1K in, 1K out) with a full cache that shrinks old blocks all the time  ~5 min
 #   profile   64 x (1K in, 128 out): GPU time per kernel                               ~5 min
 #   short     256 x (1K in, 256 out): the case EchoKV lost (0.90x)                     ~7 min
@@ -32,7 +33,7 @@
 #             (TAUS="0.003 0.01" LIVE_BITS=6 adds the live controller)
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k and
-# latency compare; USERS="16" sets the latency step's concurrency levels.
+# latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
 #
 # Every comparison runs stock in the same session with the same KV memory
 # (8 GiB; EchoKV's residual buffer counts against its share). Results and the
@@ -49,6 +50,7 @@ OWN_PY=${PY:-}
 PY=${PY:-.venv-gpu/bin/python}
 BASELINE=0cb1619  # main, round 7
 read -ra CONFIGS <<< "${CONFIGS:-stock echokv-int4}"
+read -ra PRESSURE <<< "${PRESSURE:-stock echokv-int4 echokv-shrink-mem6}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
 export ECHOKV_GPU_UTIL=${ECHOKV_GPU_UTIL:-0.7} VLLM_ALLOW_INSECURE_SERIALIZATION=1
@@ -109,9 +111,21 @@ unit_tests() {  # independent parts, side by side
   tail -n 15 "$OUT"/unit_decode.txt "$OUT"/unit_prefill_write.txt "$OUT"/unit_rest.txt
   return $ok
 }
+e2e_tests() {  # separate small engines side by side; correctness only, nothing is timed
+  local pids=() names=(live replay matches full_eager full_graphs) ok=0 i
+  local tests=(test_live_mixed_tiers_in_vllm test_decode_steps_replay_cuda_graphs test_cuda_graph_decode_matches_eager
+    'test_full_cache_shrinks_old_blocks_in_vllm[False]' 'test_full_cache_shrinks_old_blocks_in_vllm[True]')
+  for i in "${!tests[@]}"; do
+    ECHOKV_GPU_UTIL=0.15 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_vllm_e2e.py::${tests[$i]}" \
+      > "$OUT/e2e_${names[$i]}.txt" 2>&1 & pids+=($!)
+  done
+  for i in "${!pids[@]}"; do wait "${pids[$i]}" || { ok=1; echo "FAILED: ${tests[$i]}"; }; done
+  for i in "${names[@]}"; do tail -n 25 "$OUT/e2e_$i.txt"; done
+  return $ok
+}
 if want check; then
   run unit unit_tests
-  run e2e $PY -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py
+  run e2e e2e_tests
   if [ ${#FAILED[@]} -gt 0 ] && [ "${FORCE:-0}" != 1 ]; then
     echo "Checks failed (${FAILED[*]}): stopping before the benchmarks. Logs: $OUT/. FORCE=1 runs them anyway."
     exit 1
@@ -131,6 +145,7 @@ if want kernel; then
 fi
 
 want mixed && run mixed $PY evaluation/serving/echokv_mixed_bench.py --out "$OUT/mixed.json"
+want shrink && run shrink $PY evaluation/serving/echokv_mixed_bench.py --shapes --out "$OUT/shrink.json"
 
 want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$MODEL" --kv-cache-gib "$KV" \
   --num-prompts 64 --input-len 1024 --output-len 128 --configs "${CONFIGS[@]}" --out "$OUT/profile.json"
@@ -145,7 +160,7 @@ want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
 
 if want pressure; then
-  tput tput_pressure 256 1024 1024 stock echokv-int4 echokv-shrink-mem6
+  tput tput_pressure 256 1024 1024 "${PRESSURE[@]}"
   # Put an older echokv_vllm/ here to time its shrinking on the same workload.
   if [ -d .baseline/pre_shrink/echokv_vllm ]; then
     PYTHONPATH="$PWD/.baseline/pre_shrink" tput tput_pressure_old 256 1024 1024 echokv-shrink-mem6

@@ -1,0 +1,10 @@
+kernels from /root/echokv/echokv_vllm/kernels/decode.py
+int8 launch configs, us at 64x1000: warps=2: 122.0  warps=4: 182.9  warps=2,maxnreg=128: 111.1  warps=4,maxnreg=128: 130.6
+int4 launch configs, us at 64x1000: warps=2: 115.4  warps=4: 142.1  warps=2,maxnreg=128: 101.3  warps=4,maxnreg=128: 113.0
+
+new on NVIDIA H100 80GB HBM3: us per call (KV bytes read per us)
+     shape         flash_bf16               int8               int4               int2
+   64x1024     106.9 ( 2511K)     108.5 ( 1391K)      98.2 (  855K)      94.3 (  534K)
+   16x8192     185.6 ( 2892K)     198.3 ( 1523K)     180.1 (  932K)     174.4 (  577K)
+   32x8192     369.5 ( 2906K)     384.2 ( 1572K)     345.7 (  971K)     333.2 (  604K)
+   4x32768     188.7 ( 2845K)     181.3 ( 1666K)     167.9 ( 1000K)     164.9 (  611K)

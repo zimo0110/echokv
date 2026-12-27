@@ -1,0 +1,18 @@
+== stock: starting server (log results/echokv_gpu/20261227_222919_Llama-3.1-8B-Instruct/serve_8k_runs/stock.server.log)
+   concurrency 16 ...
+== echokv-int4: starting server (log results/echokv_gpu/20261227_222919_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-int4.server.log)
+   concurrency 16 ...
+== echokv-4bit: starting server (log results/echokv_gpu/20261227_222919_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-4bit.server.log)
+   concurrency 16 ...
+== echokv-3.5bit: starting server (log results/echokv_gpu/20261227_222919_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-3.5bit.server.log)
+   concurrency 16 ...
+== echokv-3bit: starting server (log results/echokv_gpu/20261227_222919_Llama-3.1-8B-Instruct/serve_8k_runs/echokv-3bit.server.log)
+   concurrency 16 ...
+
+unsloth/Llama-3.1-8B-Instruct: 8192 in / 256 out, KV 8.0 GiB
+config           conc out tok/s  TTFT p50  TTFT p99  TPOT p50  TPOT p99   E2E p50  (ms)
+stock              16       455      4865      7966        12        14      8007
+echokv-int4        16       603      1124      3580        22        25      6733
+echokv-4bit        16       603      1337      3591        21        25      6762
+echokv-3.5bit      16       604      1341      3615        21        25      6737
+echokv-3bit        16       607      1342      3594        21        25      6707

@@ -1,5 +1,9 @@
 """Quality vs. memory sweep for the EchoKV vLLM plugin (CPU or CUDA).
 
+Since prefill reads a chunk's own tokens exactly, prompt NLL only shows the damage from *earlier* chunks:
+for passages that fit in one chunk it is near zero whatever the tier. Use echokv_task_quality.py to judge
+quality; this sweep still shows what the controller chooses.
+
 Each configuration runs in its own engine (subprocess) and is scored by
 prompt NLL on WikiText-103 test passages, against stock vLLM:
 

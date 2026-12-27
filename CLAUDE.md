@@ -1,7 +1,7 @@
 # EchoKV
 
-Mixed-precision KV cache (INT8 / INT4 / INT2 per layer, chosen live by a canary-driven
-controller) for vLLM. It ships as an attention-backend **plugin**, `echokv_vllm/`, on stock
+Mixed-precision KV cache (INT8 / INT4 / INT2, chosen per block by how much it matters, or per
+layer by an older canary-driven controller) for vLLM. It ships as an attention-backend **plugin**, `echokv_vllm/`, on stock
 vLLM 0.32.0 with no fork.
 
 **Goal: something that really works in vLLM, not paper numbers.** Decide technical questions by
@@ -30,7 +30,31 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Latest runs: fast-decode, one H100, Llama-3.1-8B, 8 GiB KV (2026-12-26/27)
+### Best setting now: tiers per block, 3.5 bits (2026-12-27, one H100, Llama-3.1-8B, 8 GiB KV)
+
+`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=llama-3.1-8b-instruct`. Combines the `quality-contract` branch's rule
+(which blocks matter) with one chunk pool for all layers. Raw files: `results/echokv_gpu/20261227_142849/`
+(tests, speed), `20261227_142922/` (quality), `20261227_144901/` (8K in / 1K out, 32 users).
+
+| | stock | INT4 | 4 bits | **3.5 bits** | 3 bits |
+|---|---:|---:|---:|---:|---:|
+| throughput, 1K in / 1K out | 3,449 tok/s | 1.54x | 1.52x | **1.74x** | 1.73x |
+| throughput, 8K in / 1K out, 64 prompts | 619 tok/s | **1.76x** | - | 1.71x | 1.74x |
+| throughput, 8K in / 256 out, 16 users | 455 tok/s | 1.33x | 1.33x | 1.33x | 1.34x |
+| throughput, 8K in / 256 out, 32 users | 465 tok/s | 1.42x | - | 1.39x | 1.46x |
+| damage to predictions, KL x 1000 (full cache) | 0 | 2.50 | **0.90** | 1.39 | 2.67 |
+| retrieval, 8K prompts (full cache) | 64/64 | 64/64 | 64/64 | 64/64 | 63/64 |
+| GSM8K, 512 questions, 4K prompts (full cache) | 77.5% | 76.4% | 77.9% | 77.1% | 76.4% |
+
+- **3.5 bits is 13% faster than INT4 on short prompts and does 1.8x less damage** (90% interval 1.6-2.0). At 4 bits:
+  INT4's speed, 2.8x less damage. 3 bits is no faster than 3.5 and about as damaging as INT4.
+- **No clear gain over INT4 on 8K prompts** (-3% to +3%). At 16 users memory is not the limit; elsewhere the room for 2-5
+  more requests is probably eaten by slower reads of mixed blocks (4-27% slower than plain INT4 when scattered).
+  At 32 users median TTFT improves (2.7 s INT4, 2.3 s at 3.5 bits, 1.6 s at 3), but time per token and p99 get worse.
+- GSM8K differences are noise (p > 0.35 for all). One run per number.
+- The score table is for this model only. Others get `generic`, a guess that has not been measured.
+
+### Earlier runs: fast-decode, one H100, Llama-3.1-8B, 8 GiB KV (2026-12-26/27)
 
 Raw files: `results/echokv_gpu/20261226_231633/` (kernel, 1K/256) and `20261226_234034/` (the rest).
 One run per config.
@@ -109,9 +133,8 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 
 ### Not proven yet (say so when reporting results)
 
-- **Quality has only been measured as perplexity on WikiText, at 2K and 8K context.** The plugin has
-  no task-accuracy result (GSM8K, HotpotQA, RULER) and no quality result past 8K, although
-  its best speedups are at 32K-128K. The old task scores used a different quantizer and code path.
+- **No plugin quality result past 8K context**, although its best speedups are at 32K-128K (the simulation
+  covers 32K). Tasks so far: GSM8K and synthetic retrieval, one run each, 8B only.
 - **Throughput prompts are random tokens**, not real text.
 - **8 GiB of KV is a deliberately small budget** (stock fits ~7 requests of 8K). With more memory,
   the capacity advantage shrinks; at 4 users on the Spark EchoKV only ties stock.
@@ -119,21 +142,23 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
   against 252, with time per output token of 86 ms against 39.
 - **Live vs static INT4:** no win anywhere, and live was slower on 8B at 32K (0.93x against 1.05x
   stock, round 6, H200) and at 1K in / 1K out (1.45x against 1.52x, 6-bit budget).
-- **Quality under memory pressure** (old blocks shrunk) has not been measured.
+- **The per-block rule on any other model**, and with prefix caching or tensor parallelism on a GPU.
 
 ### Next steps
 
 1. **Finish measuring `fast-decode` on one H100** with `scripts/echokv_lambda_h100.sh`, on Modal
-   (`--script fast`) or plain Ubuntu. Left: `out8k`,
-   `cap7`, `prefix`, 32 users.
+   (`--script fast`) or plain Ubuntu. Left: `cap7`, `prefix`.
    - It stops before the benchmarks if the GPU tests fail, times `main`'s kernel next to the new
      one, and writes `SUMMARY.md`.
    - `cap7` caps EchoKV at stock's 7 running requests, which separates kernel speed from
      concurrency in time per output token.
 2. **Rerun 70B TP=4** (`scripts/echokv_bench_h100.sh`). The 70B numbers (0.93-0.98x throughput)
    and the 8B 32K numbers on Modal predate CUDA graphs.
-3. **Measure plugin quality on real tasks and long context**, over several seeds.
-4. **Find a workload where per-layer adaptation matters.** Single- and multi-needle RULER already
+3. **Measure plugin quality at 32K**, and on harder tasks, over several seeds
+   (`evaluation/serving/echokv_task_quality.py`).
+4. **Live scores in the plugin.** In simulation, adding a score measured from the live queries to the table cuts
+   the damage at 3 bits from 0.53 to 0.30 (KL x 1000, 87 requests; INT4 0.63).
+5. **Find a workload where per-layer adaptation matters.** Single- and multi-needle RULER already
    failed to separate INT4 from FP16 in the old work, so it needs to be something harder.
 
 ## What didn't work (don't retry without a new reason)
@@ -155,6 +180,13 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 
 ### Plugin, quality
 
+- **Prefill that reads its own chunk back from the quantized cache.** The prompt's hidden states were built on
+  neighbours at the tier meant for a reader at the end of the prompt. INT4 lost a little; at 3 bits it lost 7 of 64
+  retrievals (1 since). A chunk now uses its exact K and V. **So prompt logprobs no longer show
+  quantization** (`echokv_quality_sweep.py` reads near 0 for prompts processed in one chunk): use the forced
+  decoding in `echokv_task_quality.py`.
+- **A price for precision that is only updated when memory is sold** stayed high after vLLM's warmup and kept new blocks
+  at INT2; and blocks of a request that had just ended outranked live ones. Both fixed in `pool.py`.
 - **Per-token K quantization (the paper's scheme)** and **center + Hadamard.** Per-channel K over
   32-token groups is far better: Qwen2.5-0.5B INT4 loses 0.011 nats, against 1.67 and 0.28.
 - **INT2.** It costs more quality than the memory is worth, even for a single layer.
@@ -218,7 +250,8 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | Path | Role |
 |---|---|
 | `echokv_vllm/backend.py` | vLLM backend, metadata builder, `_Staging` (per-step upload), canary schedule |
-| `echokv_vllm/tiered_cache.py` | page layout, chunk pool, which blocks shrink when it runs out, PyTorch oracle |
+| `echokv_vllm/tiered_cache.py` | page layout, PyTorch oracle |
+| `echokv_vllm/pool.py`, `scores.py` | the chunk pool all layers share, which blocks give up precision, what each block is worth |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |
 | `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, `shrink` (all layers' blocks in one launch), shared loaders in `common`, startup tuning in `tune` |
@@ -256,8 +289,10 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
   in the builder.
 - **Metadata a graph reads must stay in `_Staging`'s persistent buffer** at fixed offsets.
 - **A block's tier is set when it opens.** Changing a layer's tier never rewrites old blocks; only
-  memory pressure does (INT8 to INT4 first, INT4 to INT2 only if new blocks could not open at INT4),
-  or a policy (`control.set_shrink_policy`, `store.shrink_blocks`).
+  memory pressure does (cheapest estimated damage first, in any layer), or a policy
+  (`control.set_shrink_policy`, `pool.shrink`).
+- **A block missing from the batch counts as finished** (vLLM schedules every running request each step) and gives up its
+  chunks first.
 - **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
   shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.
@@ -278,12 +313,13 @@ There is no local GPU. Triton has no macOS wheels, so its tests skip here.
 ```bash
 .venv/bin/python -m pytest -q tests/echokv_vllm
 ```
-About 10 s. On 2026-12-27: 103 passed, 51 skipped (Triton and CUDA only).
+About 10 s. On 2026-12-27: 130 passed, 53 skipped (Triton and CUDA only).
 
 ```bash
 TORCH_COMPILE_DISABLE=1 .venv/bin/python -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py
 ```
-Boots real vLLM on the CPU, about 2 min (3 passed, 3 CUDA-only skipped). Without
+Boots real vLLM on the CPU, about 5 min, or 2 with `-k priced`, `-k full_cache` and the rest side by side
+(4 passed, 4 CUDA-only skipped). Without
 `TORCH_COMPILE_DISABLE=1` it fails on this Mac with a `CppCompileError`: the installed linker can't
 read the macOS 27.2 SDK. That is a toolchain problem, not an EchoKV bug (`main` fails the same way).
 
@@ -324,6 +360,6 @@ against vLLM on every step.
 ## Known limits
 
 - A preempted and recomputed request can give a different, equally valid greedy output.
-- The memory budget is per layer; layers can't lend each other chunks.
-- Not supported: speculative decoding, KV transfer / offloading, models with several KV cache groups,
+- Only full blocks shrink. In a tiny cache, half-filled blocks of finished requests can hold the pool.
+- Not supported: speculative decoding, KV transfer / offloading, sleep mode, models with several KV cache groups,
   sliding window, ALiBi, soft cap, sinks, KV sharing, MLA, encoder-decoder.

@@ -131,6 +131,10 @@ blocks in the cache; `avg_stored_bits` counts tokens at the tier they were writt
 
 ## Testing an idea
 
+**Careful:** a prompt chunk now reads its own tokens exactly, so the prompt loss that `echokv_quality_sweep.py` reports is
+close to zero for any setting when a passage fits in one chunk. To see what a tier costs, use
+`evaluation/serving/echokv_task_quality.py`, which makes vLLM generate known text and compares every prediction with stock.
+
 **On a laptop, without a GPU** (about a minute on a Mac after the model download; too small a sample
 to judge quality, but it shows whether the rule behaves):
 

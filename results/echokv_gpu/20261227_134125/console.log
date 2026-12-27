@@ -1,0 +1,160 @@
+Note that running a local entrypoint in detached mode only keeps the last triggered Modal function alive after the parent process has been killed or disconnected.
+✓ Initialized. View run at https://modal.com/apps/zoirimo/main/ap-8GB1netLUX5q2bikvWzKxi
+Building image im-OZ5sGyVoJFnRMGxTr52jkb
+
+=> Step 0: FROM base
+
+=> Step 1: COPY . /
+Saving image...
+Image saved, took 1.68s
+
+Built image im-OZ5sGyVoJFnRMGxTr52jkb in 6.93s
+
+
+Building image im-PB9EIZh7k6TLtlYRTuRAFj
+
+=> Step 0: FROM base
+
+=> Step 1: RUN pip install --no-deps -e /root/echokv
+Looking in indexes: http://pypi-mirror.modal.local:5555/simple
+Obtaining file:///root/echokv
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: echokv-vllm
+  Building editable for echokv-vllm (pyproject.toml): started
+  Building editable for echokv-vllm (pyproject.toml): finished with status 'done'
+  Created wheel for echokv-vllm: filename=echokv_vllm-0.1.0-0.editable-py3-none-any.whl size=7244 sha256=a0ef1c68b29b1aa0a4715e1561f792d44c2796d3803e815aee74a648809a0ada
+  Stored in directory: /tmp/pip-ephem-wheel-cache-zq9hseu6/wheels/73/da/95/883c91047f316d04f7208e7520fb8959d74623392c2ad4b87c
+Successfully built echokv-vllm
+Installing collected packages: echokv-vllm
+Successfully installed echokv-vllm-0.1.0
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3.1
+[notice] To update, run: pip install --upgrade pip
+Saving image...
+Image saved, took 3.25s
+
+Built image im-PB9EIZh7k6TLtlYRTuRAFj in 8.67s
+
+
+✓ Created objects.
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv/scripts/modal_bench_h100.py
+├── ✓ Uploaded /Users/zoir/dev/echokv/echokv
+├── ✓ Created Function bench.
+└── ✓ Created Function prefetch.
+== scripts/echokv_lambda_h100.sh on 1x H100, steps: setup check mixed out1k latency, timeout 0.85 h, run 20261227_134125
+== if this terminal disconnects: modal volume get echokv-results /20261227_134125 results/echokv_gpu/
+== downloading unsloth/Llama-3.1-8B-Instruct on CPU first
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+WARNING: The NVIDIA Driver was not detected.  GPU functionality will not be available.
+   Use the NVIDIA Container Toolkit to start this container with GPU support; see
+   https://docs.nvidia.com/datacenter/cloud-native/ .
+
+
+[1AFetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]
+[1AFetching 10 files:  10%|█         | 1/10 [00:00<00:02,  4.44it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 10 files:  50%|█████     | 5/10 [00:00<00:00, 11.20it/s]
+[1AFetching 10 files:  70%|███████   | 7/10 [00:08<00:04,  1.60s/it]
+[1AFetching 10 files:  80%|████████  | 8/10 [00:20<00:07,  3.82s/it]
+[1AFetching 10 files:  90%|█████████ | 9/10 [00:21<00:03,  3.07s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:22<00:00,  2.64s/it]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:22<00:00,  2.27s/it]
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.3
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+index, name, memory.total [MiB], driver_version
+0, NVIDIA H100 80GB HBM3, 81559 MiB, 620.70.10
+
+[1AFetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]
+[1AFetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 1281.31it/s]
+== unit (21:42)
+==> results/echokv_gpu/20261227_214203_Llama-3.1-8B-Instruct/unit_decode.txt <==
+.........................                                                [100%]
+25 passed in 58.51s
+
+==> results/echokv_gpu/20261227_214203_Llama-3.1-8B-Instruct/unit_prefill_write.txt <==
+..........................                                               [100%]
+26 passed in 20.49s
+
+==> results/echokv_gpu/20261227_214203_Llama-3.1-8B-Instruct/unit_rest.txt <==
+........................................................................ [ 54%]
+...................................................ssssssss              [100%]
+123 passed, 8 skipped in 28.03s
+== e2e (21:43)
+FAILED: test_full_cache_shrinks_old_blocks_in_vllm[True]
+.                                                                        [100%]
+1 passed in 101.09s (0:01:41)
+.                                                                        [100%]
+1 passed in 129.82s (0:02:09)
+.                                                                        [100%]
+1 passed in 143.22s (0:02:23)
+.                                                                        [100%]
+1 passed in 101.06s (0:01:41)
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 1231.54it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:04,  1.46s/it, est. speed input: 11.61 toks/s, output: 327.80 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  2.72it/s, est. speed input: 29.43 toks/s, output: 1066.11 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  2.72it/s, est. speed input: 29.43 toks/s, output: 1066.11 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  2.22it/s, est. speed input: 29.43 toks/s, output: 1066.11 toks/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 2280.75it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:03,  1.19s/it, est. speed input: 14.23 toks/s, output: 401.85 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.51it/s, est. speed input: 37.56 toks/s, output: 1360.68 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.51it/s, est. speed input: 37.56 toks/s, output: 1360.68 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  2.83it/s, est. speed input: 37.56 toks/s, output: 1360.68 toks/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 2630.07it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:03,  1.26s/it, est. speed input: 6.35 toks/s, output: 211.01 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  1.26s/it, est. speed input: 40.26 toks/s, output: 840.05 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.04it/s, est. speed input: 40.26 toks/s, output: 840.05 toks/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1450.03it/s]
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  4.82it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  4.82it/s]
+
+2026-12-27 21:45:36,748 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-27 21:45:36,954 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 12.48it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 13.08it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 13.59it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:03, 14.02it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:02, 13.96it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:00<00:02, 13.98it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:02, 14.15it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:02, 14.17it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:02, 13.83it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 14.26it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 14.49it/s]
+[1ACapturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:01<00:01, 14.53it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:01<00:01, 14.25it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:01<00:01, 14.23it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:01, 14.36it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 13.28it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:02<00:01, 13.23it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:02<00:01, 13.50it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:02<00:00, 13.60it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:02<00:00, 14.29it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:02<00:00, 14.92it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:03<00:00, 15.29it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:03<00:00, 15.68it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:03<00:00, 16.48it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:03<00:00, 17.25it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:03<00:00, 14.61it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   4%|▍         | 2/51 [00:00<00:02, 16.61it/s]Capturing CUDA graphs (FULL):  10%|▉         | 5/51 [00:00<00:02, 21.34it/s]Capturing CUDA graphs (FULL):  16%|█▌        | 8/51 [00:00<00:01, 23.34it/s]Capturing CUDA graphs (FULL):  22%|██▏       | 11/51 [00:00<00:01, 23.83it/s]Capturing CUDA graphs (FULL):  27%|██▋       | 14/51 [00:00<00:01, 24.16it/s]Capturing CUDA graphs (FULL):  33%|███▎      | 17/51 [00:00<00:01, 24.88it/s]Capturing CUDA graphs (FULL):  39%|███▉      | 20/51 [00:00<00:01, 25.05it/s]Capturing CUDA graphs (FULL):  45%|████▌     | 23/51 [00:00<00:01, 25.35it/s]Capturing CUDA graphs (FULL):  51%|█████     | 26/51 [00:01<00:00, 25.52it/s]Capturing CUDA graphs (FULL):  57%|█████▋    | 29/51 [00:01<00:00, 26.03it/s]Capturing CUDA graphs (FULL):  63%|██████▎   | 32/51 [00:01<00:00, 26.42it/s]Capturing CUDA graphs (FULL):  69%|██████▊   | 35/51 [00:01<00:00, 26.25it/s]Capturing CUDA graphs (FULL):  75%|███████▍  | 38/51 [00:01<00:00, 26.36it/s]Capturing CUDA graphs (FULL):  80%|████████  | 41/51 [00:01<00:00, 26.76it/s]Capturing CUDA graphs (FULL):  86%|████████▋ | 44/51 [00:01<00:00, 27.14it/s]Capturing CUDA graphs (FULL):  92%|█████████▏| 47/51 [00:01<00:00, 27.61it/s]Capturing CUDA graphs (FULL):  98%|█████████▊| 50/51 [00:01<00:00, 28.24it/s]Capturing CUDA graphs (FULL): 100%|██████████| 51/51 [00:01<00:00, 25.93it/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 1209.60it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:03,  1.29s/it, est. speed input: 13.22 toks/s, output: 373.41 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  1.29s/it, est. speed input: 41.22 toks/s, output: 1493.15 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.11it/s, est. speed input: 41.22 toks/s, output: 1493.15 toks/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 2554.39it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:03,  1.14s/it, est. speed input: 14.95 toks/s, output: 422.06 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  1.14s/it, est. speed input: 46.56 toks/s, output: 1686.85 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.51it/s, est. speed input: 46.56 toks/s, output: 1686.85 toks/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 2868.39it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:00<00:01,  1.52it/s, est. speed input: 12.17 toks/s, output: 404.72 toks/s]Processed prompts: 100%|██████████| 4/4 [00:00<00:00,  1.52it/s, est. speed input: 77.00 toks/s, output: 1606.82 toks/s]Processed prompts: 100%|██████████| 4/4 [00:00<00:00,  5.81it/s, est. speed input: 77.00 toks/s, output: 1606.82 toks/s]
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_vllm_e2e.py::test_full_cache_shrinks_old_blocks_in_vllm[True]
+1 failed in 169.40s (0:02:49)
+.                                                                        [100%]
+1 passed in 97.50s (0:01:37)
+.                                                                        [100%]
+1 passed in 103.37s (0:01:43)
+.                                                                        [100%]
+1 passed in 135.81s (0:02:15)
+Checks failed (e2e): stopping before the benchmarks. Logs: results/echokv_gpu/20261227_214203_Llama-3.1-8B-Instruct/. FORCE=1 runs them anyway.
+✓ Finished downloading files to local!
+== results: /Users/zoir/dev/echokv/echokv/results/echokv_gpu/20261227_134125/

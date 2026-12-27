@@ -1,0 +1,41 @@
+one step, blocks shrunk in each of 32 layers:
+  int8->int4 x1    CPU 1.68 ms   until GPU done 1.71 ms
+  int8->int4 x8    CPU 1.67 ms   until GPU done 1.91 ms
+  int8->int4 x64   CPU 1.85 ms   until GPU done 3.79 ms
+  int4->int2 x1    CPU 1.67 ms   until GPU done 1.70 ms
+  int4->int2 x8    CPU 1.65 ms   until GPU done 1.88 ms
+  int4->int2 x64   CPU 1.78 ms   until GPU done 3.63 ms
+
+mixed-precision decode on NVIDIA H100 80GB HBM3, us per call (x plain INT4 with the same kernel)
+
+64x1024  flash-attention 107.1  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned                97.6  1.02x
+  int4                       96.0  1.00x   best 96.0 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      109.9  1.14x   best 110.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs            97.7  1.02x   best 96.2 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      100.3  1.04x   best 100.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs            96.7  1.01x   best 96.7 {'num_warps': 2, 'maxnreg': 128}
+
+16x8192  flash-attention 185.9  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               180.6  1.01x
+  int4                      179.3  1.00x   best 178.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      214.2  1.19x   best 213.2 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs           176.6  0.99x   best 176.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      188.5  1.05x   best 188.5 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           179.1  1.00x   best 179.0 {'num_warps': 2, 'maxnreg': 128}
+
+32x8192  flash-attention 370.2  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               347.3  1.02x
+  int4                      341.4  1.00x   best 336.9 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      426.1  1.25x   best 424.6 {'num_warps': 2}
+  mix-light, runs           340.0  1.00x   best 340.1 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      373.6  1.09x   best 373.6 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           344.9  1.01x   best 344.8 {'num_warps': 2, 'maxnreg': 128}
+
+4x32768  flash-attention 188.3  launch {'num_warps': 2, 'maxnreg': 128}
+  int4-pinned               159.3  1.01x
+  int4                      158.4  1.00x   best 158.5 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, scattered      202.0  1.27x   best 198.5 {'num_warps': 2, 'maxnreg': 128}
+  mix-light, runs           175.9  1.11x   best 171.7 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, scattered      176.3  1.11x   best 175.9 {'num_warps': 2, 'maxnreg': 128}
+  mix-heavy, runs           168.0  1.06x   best 168.2 {'num_warps': 2, 'maxnreg': 128}

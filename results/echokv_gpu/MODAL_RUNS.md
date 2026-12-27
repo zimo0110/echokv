@@ -19,6 +19,12 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261227_015056/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup mixed (mixed-precision decode, shrinking) | passed; commit `dbfd203`; cost $0.16 |
 | `20261227_024030/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup check (shrink and pressure never started) | **23 unit tests failed**, 5 of 5 e2e passed: the PyTorch reference rounds scales differently on CUDA, the kernels were right; commit `d8c7cef`; cost $0.28 |
 | `20261227_025106/` | 1x H100 80GB HBM3 (driver 620.70) | `echokv_lambda_h100.sh`: setup check shrink pressure (fast shrinking, new and old code) | all passed; commit `3d640d9`, old code = `829ab51`; cost $0.68 |
+| `20261227_131158/`, `132402/`, `133353/`, `134125/` | 1x H100 80GB HBM3 (driver 620.70) | setup check (benchmarks never started) | per-block tiers, first GPU tests: unit tests passed, 2 / 2 / 3 / 1 of 8 real-vLLM tests failed; two real faults (stale price, finished requests' blocks kept), the rest test assumptions; about $0.30 each |
+| `20261227_134647/` | 1x H100 80GB HBM3 (driver 620.70) | setup check mixed out1k latency; stock, INT4, 4, 3.5, 3 bits | tests passed; `mixed` crashed (bug in the benchmark script); commit `91cb4c5`, **before the prefill fix** |
+| `20261227_134719/` | 1x H100 80GB HBM3 (driver 620.70) | setup tasks (quality with a full cache) | 3 bits lost 7 of 64 retrievals: led to the prefill fix. Its drift is from prompt logprobs, not comparable with later runs |
+| `20261227_142849/` | 1x H100 80GB HBM3 (driver 620.70) | setup check mixed out1k latency, commit `68e246e` | **current speed numbers**; all passed |
+| `20261227_142922/` | 1x H100 80GB HBM3 (driver 620.70) | setup tasks, commit `68e246e` | **current quality numbers** |
+| `20261227_144901/` | 1x H100 80GB HBM3 (driver 620.70) | setup out8k latency (32 users); stock, INT4, 3.5, 3 bits | all passed; no clear gain over INT4 at 8K |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

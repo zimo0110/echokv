@@ -1,0 +1,28 @@
+one step, blocks shrunk in each of 32 layers:
+  int8->int4 x1    CPU 2.26 ms   until GPU done 2.31 ms
+  int8->int4 x8    CPU 2.25 ms   until GPU done 2.48 ms
+  int8->int4 x64   CPU 2.23 ms   until GPU done 4.12 ms
+  int4->int2 x1    CPU 2.26 ms   until GPU done 2.30 ms
+  int4->int2 x8    CPU 2.23 ms   until GPU done 2.45 ms
+  int4->int2 x64   CPU 2.40 ms   until GPU done 4.17 ms
+
+mixed-precision decode on NVIDIA H100 80GB HBM3, us per call (x plain INT4 with the same kernel)
+Traceback (most recent call last):
+  File "/root/echokv/evaluation/serving/echokv_mixed_bench.py", line 176, in <module>
+    main()
+  File "/root/echokv/evaluation/serving/echokv_mixed_bench.py", line 161, in main
+    row = bench_shape(*map(int, shape.split("x")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/echokv/evaluation/serving/echokv_mixed_bench.py", line 80, in bench_shape
+    store, table = build(seqs, ctx, block_tiers(seqs, nb, (0, 1), False), True, "cuda", dtype)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/echokv/evaluation/serving/echokv_mixed_bench.py", line 63, in build
+    store.write(k, torch.randn_like(k), slots, bits)
+  File "/root/echokv/echokv_vllm/tiered_cache.py", line 359, in write
+    write_layers([self], [key], [value], slots, target_bits, [kref])
+  File "/root/echokv/echokv_vllm/tiered_cache.py", line 433, in write_layers
+    opened = prepare(stores, plan, want)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/echokv/echokv_vllm/tiered_cache.py", line 401, in prepare
+    raise ValueError("this cache is pinned to INT4 (ECHOKV_FIXED_BITS)")
+ValueError: this cache is pinned to INT4 (ECHOKV_FIXED_BITS)

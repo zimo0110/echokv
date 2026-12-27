@@ -1,0 +1,64 @@
+FAILED: test_priced_tiers_at_a_fractional_budget_in_vllm[False]
+FAILED: test_priced_tiers_at_a_fractional_budget_in_vllm[True]
+.                                                                        [100%]
+1 passed in 89.03s (0:01:29)
+.                                                                        [100%]
+1 passed in 117.97s (0:01:57)
+.                                                                        [100%]
+1 passed in 122.30s (0:02:02)
+.                                                                        [100%]
+1 passed in 91.25s (0:01:31)
+.                                                                        [100%]
+1 passed in 147.82s (0:02:27)
+.                                                                        [100%]
+1 passed in 86.04s (0:01:26)
+(EngineCore pid=667) INFO 12-27 21:14:56 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=667) INFO 12-27 21:14:56 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=667) INFO 12-27 21:14:56 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=667) INFO 12-27 21:14:56 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+tier vector: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2] | ranks agree: True
+avg stored bits: 7.83 {'2': 0, '4': 1199, '8': 26545}
+layers holding blocks at more than one tier: 12
+  ' The keeper is a young man named Jack, who has been working at the lighthouse for many years. One da'
+  ' To compute the derivative of \\( f(x) = x^3 \\sin(x) \\), we will use the product rule. The product ru'
+  ' 1. Mars is the fourth planet from the Sun and the second planet from the Sun in the solar system.\n2'
+  ' The water cycle is a continuous process that takes place on Earth. It involves the movement of wate'
+----------------------------- Captured stderr call -----------------------------
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1165.01it/s]
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.51it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.51it/s]
+
+2026-12-27 21:14:36,744 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-27 21:14:51,034 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 1290.65it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:03<00:11,  3.89s/it, est. speed input: 2.05 toks/s, output: 68.32 toks/s]Processed prompts:  50%|█████     | 2/4 [00:04<00:03,  1.70s/it, est. speed input: 6.17 toks/s, output: 134.75 toks/s]Processed prompts: 100%|██████████| 4/4 [00:04<00:00,  1.70s/it, est. speed input: 13.08 toks/s, output: 272.91 toks/s]Processed prompts: 100%|██████████| 4/4 [00:04<00:00,  1.01s/it, est. speed input: 13.08 toks/s, output: 272.91 toks/s]
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_vllm_e2e.py::test_priced_tiers_at_a_fractional_budget_in_vllm[False]
+1 failed in 90.70s (0:01:30)
+(EngineCore pid=546) INFO 12-27 21:15:21 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=546) INFO 12-27 21:15:21 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+tier vector: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2] | ranks agree: True
+avg stored bits: 2.80 {'2': 16896, '4': 11160, '8': 0}
+layers holding blocks at more than one tier: 24
+  ' The story should be written in the first person and should include at least three different types o'
+  ' To compute the derivative of \\( x^3 \\sin(x) \\), we will use the product rule for differentiation, w'
+  ' 1. Mars is the fourth planet from the Sun and the closest to Earth.\n2. It has a thin atmosphere and'
+  " The water cycle is like a big water dance that takes place on Earth. It's a very important process "
+----------------------------- Captured stderr call -----------------------------
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1371.43it/s]
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.85it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.85it/s]
+
+2026-12-27 21:14:54,192 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-27 21:15:01,835 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 12.79it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 14.12it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 12.19it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:03, 12.50it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:03, 12.77it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:00<00:02, 13.32it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:02, 13.78it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:02, 14.23it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:02, 14.63it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 14.93it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:01, 14.99it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:01<00:01, 14.84it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:01<00:01, 15.12it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:01, 13.61it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:01, 13.89it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 13.98it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:02<00:01, 14.03it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:02<00:01, 14.23it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:02<00:00, 14.42it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:02<00:00, 14.54it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:02<00:00, 15.28it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:03<00:00, 15.89it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:03<00:00, 16.35it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:03<00:00, 16.88it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:03<00:00, 17.69it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:03<00:00, 14.76it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   4%|▍         | 2/51 [00:00<00:03, 15.51it/s]Capturing CUDA graphs (FULL):  10%|▉         | 5/51 [00:00<00:02, 18.31it/s]Capturing CUDA graphs (FULL):  16%|█▌        | 8/51 [00:00<00:02, 20.03it/s]Capturing CUDA graphs (FULL):  22%|██▏       | 11/51 [00:00<00:01, 20.94it/s]Capturing CUDA graphs (FULL):  27%|██▋       | 14/51 [00:00<00:01, 21.22it/s]Capturing CUDA graphs (FULL):  33%|███▎      | 17/51 [00:00<00:01, 21.11it/s]Capturing CUDA graphs (FULL):  39%|███▉      | 20/51 [00:00<00:01, 21.44it/s]Capturing CUDA graphs (FULL):  45%|████▌     | 23/51 [00:01<00:01, 21.23it/s]Capturing CUDA graphs (FULL):  51%|█████     | 26/51 [00:01<00:01, 21.19it/s]Capturing CUDA graphs (FULL):  57%|█████▋    | 29/51 [00:01<00:01, 21.31it/s]Capturing CUDA graphs (FULL):  63%|██████▎   | 32/51 [00:01<00:00, 21.52it/s]Capturing CUDA graphs (FULL):  69%|██████▊   | 35/51 [00:01<00:00, 21.92it/s]Capturing CUDA graphs (FULL):  75%|███████▍  | 38/51 [00:01<00:00, 20.37it/s]Capturing CUDA graphs (FULL):  80%|████████  | 41/51 [00:01<00:00, 19.92it/s]Capturing CUDA graphs (FULL):  86%|████████▋ | 44/51 [00:02<00:00, 20.24it/s]Capturing CUDA graphs (FULL):  92%|█████████▏| 47/51 [00:02<00:00, 20.70it/s]Capturing CUDA graphs (FULL):  98%|█████████▊| 50/51 [00:02<00:00, 21.69it/s]Capturing CUDA graphs (FULL): 100%|██████████| 51/51 [00:02<00:00, 20.99it/s]
+Rendering prompts:   0%|          | 0/4 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 4/4 [00:00<00:00, 1156.73it/s]
+Processed prompts:   0%|          | 0/4 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  25%|██▌       | 1/4 [00:01<00:03,  1.21s/it, est. speed input: 14.06 toks/s, output: 231.61 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  1.21s/it, est. speed input: 43.77 toks/s, output: 924.90 toks/s]Processed prompts: 100%|██████████| 4/4 [00:01<00:00,  3.30it/s, est. speed input: 43.77 toks/s, output: 924.90 toks/s]
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_vllm_e2e.py::test_priced_tiers_at_a_fractional_budget_in_vllm[True]
+1 failed in 116.39s (0:01:56)

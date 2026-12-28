@@ -23,10 +23,10 @@ Run:
 --steps takes the script's step names ("setup unit e2e profile8b" by
 default for the h100 script, "all" for every step; the graphs script runs
 all its steps by default). Any 70B step gets 4 GPUs, otherwise 1.
---detach keeps the run going if this terminal closes. Results are written
-to the Modal volume "echokv-results" as they are produced and copied to
-results/echokv_gpu/ when the run ends; for a detached run, fetch them with
-the `modal volume get` command printed at the start.
+Always pass --detach: the command starts the run and returns, and the run goes on
+if this machine sleeps (keep it awake while the weights download). Results are written
+to the Modal volume "echokv-results" as they are produced; when the run has ended,
+fetch them with the `modal volume get` command printed at the start.
 
 The models are ungated mirrors, so no Hugging Face token is needed. Weights
 are cached in the volume "echokv-hf-cache" (~16 GB for 8B, ~140 GB for 70B).
@@ -106,9 +106,9 @@ def bench(steps: str, run_name: str, script: str = SCRIPTS["h100"], settings: di
 @app.function(cpu=8, timeout=3600, volumes={"/cache": hf_cache})
 def prefetch(model: str) -> None:
     """Download weights without paying for GPUs to wait on them."""
+    os.environ["HF_HOME"] = "/cache/hf"  # read when huggingface_hub is imported
     from huggingface_hub import snapshot_download
 
-    os.environ["HF_HOME"] = "/cache/hf"
     snapshot_download(model, allow_patterns=["*.json", "*.safetensors", "tokenizer*"])
     hf_cache.commit()
 
@@ -123,7 +123,7 @@ def main(steps: str = "", hours: float = 0, script: str = "h100", settings: str 
     hours = hours or (5 if ngpu == 4 else 1.5)
     run_name = time.strftime("%Y%m%d_%H%M%S")
     print(f"== {SCRIPTS[script]} on {ngpu}x H100, steps: {steps}, timeout {hours} h, run {run_name}")
-    print(f"== if this terminal disconnects: modal volume get echokv-results /{run_name} results/echokv_gpu/")
+    print(f"== to fetch the results: modal volume get echokv-results /{run_name} results/echokv_gpu/")
     if ngpu == 4:
         print(f"== downloading {MODEL70} on CPU first")
         prefetch.remote(MODEL70)
@@ -132,10 +132,6 @@ def main(steps: str = "", hours: float = 0, script: str = "h100", settings: str 
         print(f"== downloading {model} on CPU first")
         prefetch.remote(model)
     # "H100!": plain "H100" lets Modal substitute H200s (it did for 20261101_183932).
-    rc = bench.with_options(gpu=f"H100!:{ngpu}", timeout=int(hours * 3600)).remote(steps, run_name, SCRIPTS[script], extra)
-    dest = LOCAL_REPO / "results" / "echokv_gpu"
-    dest.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "modal", "volume", "get", "echokv-results", f"/{run_name}", f"{dest}/"], check=True)
-    print(f"== results: {dest / run_name}/")
-    if rc:
-        sys.exit(rc)
+    # spawn and leave: Modal cancels a .remote() call when this machine sleeps, even with --detach.
+    call = bench.with_options(gpu=f"H100!:{ngpu}", timeout=int(hours * 3600)).spawn(steps, run_name, SCRIPTS[script], extra)
+    print(f"== started {call.object_id}; this machine is no longer needed. When it has finished on modal.com, fetch the results as above.")

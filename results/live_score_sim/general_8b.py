@@ -10,7 +10,9 @@ print("held-out texts, one shared cache, damage relative to INT4 at 3 | 3.25 | 3
 for m, (C, E) in D.items():
     n = len(C); print(m, C.shape); o = [x for x in D if x != m][0]; Co, Eo = D[o]
     L, Lo = C.shape[1], Co.shape[1]
-    def ev(name, f): s = np.concatenate([f(np.delete(C, i, 0), np.delete(E, i, 0), E[i : i + 1]) for i in range(n)]); show(name, {b: [dmg(C, s, b)] for b in (3, 3.25, 3.5)})
+    def lev(s, c):  # as ChunkPool.relative
+        t = map_at(distance_map(c), s.shape[-1]).sum(1); return s * np.exp(np.median(np.log(t) - np.log(s[0])))
+    def ev(name, f): s = np.concatenate([lev(f(np.delete(C, i, 0), np.delete(E, i, 0), E[i : i + 1]), np.delete(C, i, 0)) for i in range(n)]); show(name, {b: [dmg(C, s, b)] for b in (3, 3.25, 3.5)})
     show("perfect knowledge", {b: [dmg(C, C.sum(2), b)] for b in (3, 3.25, 3.5)})
     for mode, nm in (("t", "own table only"), ("l", "own calibration, live only"), ("tl", "own table + live (today)"), ("tlm", "+ other layers")):
         ev(nm, lambda c, e, x: score(calib(c, e, mode), x, mode))

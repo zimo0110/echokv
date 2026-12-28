@@ -33,11 +33,13 @@ def fit(C, E):
 
 def held_out_damage(C, E, budgets):
     """Predicted damage relative to INT4, [budget, text]: each text is scored by a calibration that never saw
-    it, and all of them share one cache."""
+    it, and all of them share one cache, each at the level of the table as in the plugin (ChunkPool.relative)."""
     scores = []
     for i in range(len(C)):
         gain, dmap, w = fit(np.delete(C, i, 0), np.delete(E, i, 0))
-        scores.append(blend(w, map_at(dmap, C.shape[-1]), gain[..., None] * E[i]).sum(1))
+        static = map_at(dmap, C.shape[-1])
+        live = blend(w, static, gain[..., None] * E[i]).sum(1)
+        scores.append(live * np.exp(np.median(np.log(static.sum(1)) - np.log(live))))
     c = C.sum(2)
     return np.stack([(c * g(fit_budget(np.stack(scores), b))).sum((1, 2)) for b in budgets]) / (c * g(4)).sum((1, 2))
 

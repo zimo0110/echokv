@@ -72,7 +72,7 @@ def test_fit_budget_fills_the_pool_and_beats_the_uniform_choice(budget):
         assert (d * g(t)).sum() < (d * g(4)).sum()
 
 
-def test_table_recommends_a_budget_only_if_the_calibration_predicts_unseen_texts(tmp_path):
+def test_table_recommends_a_budget_only_if_it_beats_int4_on_unseen_texts(tmp_path):
     from echokv_vllm.scores import load_live, safe_bits
     from evaluation.quality_contract.budget import fit, write_table
 
@@ -85,9 +85,9 @@ def test_table_recommends_a_budget_only_if_the_calibration_predicts_unseen_texts
         write_table(cal, table, 64)
         assert load_live(str(table), 6, 64)[0].shape[:2] == (6, 2)
         assert safe_bits(str(table), 6) == (None if ok is None else 3.5)
-    # Evidence that says nothing about the texts to come: calibrated on 7 that agree, the 8th is the opposite.
-    E = C**2
-    E[::2] = 1 / E[::2]
-    np.savez(cal, gain=np.ones((6, 2)), dmap=dmap, w=w, C=np.exp(3 * np.log(C)), E=E)
+    # Blocks that all matter alike: whatever goes to INT2 costs more than INT8 elsewhere saves.
+    C = np.exp(rng.normal(0, 0.1, C.shape))
+    gain, dmap, w = fit(C, C)
+    np.savez(cal, gain=gain, dmap=dmap, w=w, C=C, E=np.exp(rng.normal(0, 1, C.shape)))
     write_table(cal, table, 64)
     assert safe_bits(str(table), 6) == 0

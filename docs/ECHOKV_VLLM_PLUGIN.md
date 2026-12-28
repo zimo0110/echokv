@@ -53,18 +53,21 @@ It runs 8 sample texts, writes `echokv_vllm/score_tables/NAME.npz` and prints wh
 
 How it stays safe on models nobody has tried:
 
-- **The live score does most of the work; the table is the fallback.** On Qwen3-8B the calibration gave the table almost no weight.
+- **The table says how much a request's blocks are worth on the whole, the live score which of them matter.** Each request's live
+  scores are scaled so that its typical block scores what the table says. Without that, requests with loud queries took the memory
+  of quiet ones, and on Qwen3-8B live scores did worse than the table alone.
 - **The calibration checks itself.** Every sample text is scored by a calibration that never saw it. The table's `safe_bits` is the
   lowest of 3.5, 3.75 and 4 bits from which on no text did worse than INT4; if there is none it says so: use plain INT4.
   The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.
 - **It never recommends less than 3.5 bits.** Below that, one badly judged block can ruin an answer, and 8 texts do not show it
   (`results/live_score_sim/`, `cliff.txt`, `pick.txt`).
 - **It does not hang on the calibration being good.** On both 8B models, live scores with the other model's calibration, or with no
-  per-layer correction at all, are still predicted to beat INT4 on every held-out text at 3.5 bits, with total damage 20% lower to 10%
-  higher (borrowed) and 15-30% higher (none) than with their own (`general_8b.txt`). Use 8 texts: on Qwen3-8B one text was not enough. Two calibrations of one model differ by 10-40% per
-  text, because sensitivities are sampled.
+  per-layer correction at all, are still predicted to beat INT4 on every held-out text at 3.5 bits. Total damage: about the same as with
+  their own (borrowed), 20-30% more (none), see `general_8b.txt`. Use all 8 texts: on Qwen3-8B two were clearly worse. Two calibrations
+  of one model differ by 10-40% per text, because sensitivities are sampled.
 
-These are predictions from gradients on 8 texts per model, not served requests; [RESULTS.md](../RESULTS.md) has those.
+These are predictions from gradients on 8 texts per model, not served requests, and they missed the problem with loud requests.
+Measure a new model in vLLM before relying on it: `evaluation/serving/echokv_task_quality.py`.
 
 ## Design
 

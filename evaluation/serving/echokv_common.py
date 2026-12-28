@@ -23,6 +23,9 @@ CONFIGS = {
     # ... and by the queries of generated tokens too, every 64 steps.
     **{f"echokv-{b}bit-live-all": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct",
                                        "ECHOKV_LIVE": "1", "ECHOKV_LIVE_INTERVAL": "64"} for b in ("3", "3.5")},
+    # For Qwen/Qwen3-8B: its own table, alone and with live scores.
+    **{f"echokv-{b}bit{live}-qwen3": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "qwen3-8b", "ECHOKV_LIVE": on}
+       for b in ("3", "3.5") for live, on in (("", "0"), ("-live", "1"))},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 

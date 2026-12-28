@@ -30,6 +30,10 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 | `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `auto` (the shipped table named like the model), `llama-3.1-8b-instruct`, `qwen3-8b`, `generic` or a path. Replaces the controller. |
 | `ECHOKV_LIVE` | 0 | 1: correct that table block by block with what each prompt's last queries read. Needs a calibrated table, not `generic`. |
 | `ECHOKV_LIVE_INTERVAL` | 0 | Steps between measurements of generating requests as well (0: never; 64 costs about 3% of the speed). |
+| `ECHOKV_START_BITS` | `ECHOKV_MEM_BITS` | Average bits to start with, up to 8. `ECHOKV_MEM_BITS` is then the lowest setting, `control.set_bits(llm, bits)` moves between it and 8 while the server runs. |
+| `ECHOKV_CHECK_RATE` | unset | Share of requests whose quality is checked against full precision, e.g. 0.01. See "Watching quality". |
+| `ECHOKV_CHECK_LIMIT` | 0.003 | Drift a request may have, KL in nats per token. Counted in the results; nothing acts on it yet. |
+| `ECHOKV_CHECK_LOG` | unset | File for the result of every check. |
 | `ECHOKV_TAU0` | 0.01 | Per-layer canary KL budget: the quality/memory knob. |
 | `ECHOKV_FIXED_BITS` | unset | Pin every layer to one tier, with the controller off (static baselines). |
 | `ECHOKV_INIT_BITS` | highest tier the budget fits (8, 4, 4, 2 for budgets 8, 6, 4, 2) | Starting tier. |
@@ -39,6 +43,26 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 Runtime control (read state, freeze, set tiers or τ) goes through
 `llm.apply_model` with the functions in `echokv_vllm/control.py`.
 
+
+### Watching quality
+
+`ECHOKV_CHECK_RATE=0.01` sends 1% of the finished requests, prompt and answer, through the model once more as a prompt. A prompt chunk reads its own keys and
+values exactly, so that gives (nearly) full-precision predictions to compare the served ones with. It works with `vllm serve` and on stock vLLM (`ECHOKV_ENABLE=0`), and clients
+do not notice, except that a check takes one prefill. In Python: `control.engine_state(llm)["check"]`, `control.finish_checks(llm)`. A request can ask for a check, or refuse, with
+`extra_args={"echokv_check": True, "echokv_task": "facts"}` (`vllm_xargs` over HTTP).
+
+It uses `prompt_logprobs`. vLLM's V2 runner (the default on CUDA) computes them 1,024 tokens at a time; the older V1 runner does all at once, which can run out of memory on long prompts.
+
+### Changing the bits while running
+
+```python
+from echokv_vllm import control     # server started with ECHOKV_MEM_BITS=3 ECHOKV_SCORES=auto ECHOKV_LIVE=1
+control.set_bits(llm, 4)            # fewer tokens fit, each keeps more bits
+control.engine_state(llm)["capacity"]   # blocks in use, whether the change is complete, preemptions
+```
+
+vLLM has as many blocks as the lowest setting allows. For more bits, the ones with the highest ids are taken out of use as they become free, and their pages serve the others as
+pool memory (`capacity.py`). Details and limits: [SELF_TUNING.md](SELF_TUNING.md), step 2.
 
 ### A new model
 

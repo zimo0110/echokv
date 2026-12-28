@@ -1,0 +1,4 @@
+{"request": "chatcmpl-b2e894c4c1d3796a-8c99c353", "task": "chat", "prompt_tokens": 40, "tokens": 40, "kl": 3.379892309499022e-05, "kl_max": 0.0002844028645706347, "changed": 0, "over": false, "bits": 4.0, "time": 1798457017.492426}
+{"request": "chatcmpl-901a4921e78bd33b-b9a7effc", "task": "chat", "prompt_tokens": 40, "tokens": 40, "kl": 1.7806790080959802e-05, "kl_max": 7.392320365140958e-05, "changed": 0, "over": false, "bits": 4.0, "time": 1798457017.856261}
+{"request": "chatcmpl-8edca352a5fad20a-9ccb3e0b", "task": "chat", "prompt_tokens": 40, "tokens": 40, "kl": 3.664426395670099e-05, "kl_max": 0.00025011744540725037, "changed": 0, "over": false, "bits": 4.0, "time": 1798457017.856603}
+{"request": "chatcmpl-a892199221268da2-a09ec364", "task": "chat", "prompt_tokens": 40, "tokens": 40, "kl": 2.4642036123896465e-05, "kl_max": 0.00015958095742894454, "changed": 0, "over": false, "bits": 4.0, "time": 1798457017.856986}

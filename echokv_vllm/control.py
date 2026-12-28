@@ -13,6 +13,7 @@ the extra arguments). Requires ``VLLM_ALLOW_INSECURE_SERIALIZATION=1``.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Iterator
 
 import torch
@@ -80,10 +81,46 @@ def get_state(model: torch.nn.Module) -> dict:
         "price": pool.price if pool else None,
         "live_scores": impl.live.done if pool and impl.live else None,  # requests measured so far
         "blocks_measured": int((pool.weight > 0).sum()) if pool and pool.live else None,
+        "blocks_lent": pool.shared.num_blocks - pool.limit if pool else None,  # held back: their pages serve the others
         "pool_free": pool.free if pool else None,  # chunks of the pool all layers share
         "pool_size": pool.size if pool else None,
         "layers": layers,
     }
+
+
+def _engine(llm, method: str, *args):
+    """Call a method that engine.py added to vLLM's engine core. ``llm``: ``LLM``, or ``AsyncLLM`` (then await the result)."""
+    client = getattr(getattr(llm, "llm_engine", llm), "engine_core")
+    if hasattr(client, "call_utility_async"):
+        return client.call_utility_async(method, *args)
+    core = getattr(client, "engine_core", None)  # the engine runs in this process
+    return client.call_utility(method, *args) if core is None else getattr(core, method)(*args)
+
+
+def set_bits(llm, bits: float) -> dict:
+    """Change the average bits per value while the server runs, from ``ECHOKV_MEM_BITS`` to 8: more bits, fewer tokens
+    fit. Takes the ``LLM``, not a model. Returns at once; the change is complete when ``changing`` is False in
+    ``engine_state(llm)["capacity"]``, which needs some running requests to finish if the cache is full."""
+    return _engine(llm, "echokv_set_bits", float(bits))
+
+
+def engine_state(llm) -> dict:
+    """``capacity``: blocks in use and requested, preemptions so far. ``check``: the live checks' results."""
+    return _engine(llm, "echokv_state")
+
+
+def finish_checks(llm, timeout: float = 600) -> dict:
+    """Wait for checks still in line, e.g. after ``llm.generate`` has returned, and return the results (``LLM`` only)."""
+    core = getattr(llm.llm_engine.engine_core, "engine_core", None)
+    end = time.monotonic() + timeout
+    while (check := engine_state(llm)["check"]) and check["waiting"]:
+        if time.monotonic() > end:
+            raise TimeoutError(f"{check['waiting']} checks are still waiting")
+        if core is None:
+            time.sleep(0.05)
+        else:
+            llm.llm_engine.step()  # in this process nothing runs by itself
+    return check
 
 
 def get_tier_vector(model: torch.nn.Module) -> list[int]:

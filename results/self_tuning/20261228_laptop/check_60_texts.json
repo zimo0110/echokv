@@ -1,0 +1,73 @@
+{
+ "note": "60 forced texts, 400+48 tokens, Qwen2.5-0.5B fp32, all checked; same_as_task_quality: mean KL to a separate stock engine",
+ "same_as_task_quality": {
+  "int4": 0.005088562159621667,
+  "3.5bit_generic_9MiB": 0.033857119485014714
+ },
+ "stock": {
+  "checks": 60,
+  "kl": 0.0,
+  "kl_90": 0.0,
+  "over": 0.0,
+  "tokens": 2880,
+  "changed": 0,
+  "limit": 0.003,
+  "by_task": {
+   "": {
+    "checks": 60,
+    "kl": 0.0,
+    "kl_90": 0.0,
+    "over": 0.0,
+    "tokens": 2880,
+    "changed": 0
+   }
+  },
+  "serving": 0,
+  "waiting": 0,
+  "skipped": 0
+ },
+ "int4": {
+  "checks": 60,
+  "kl": 0.005088392200634532,
+  "kl_90": 0.00735159797927854,
+  "over": 0.8833333333333333,
+  "tokens": 2880,
+  "changed": 142,
+  "limit": 0.003,
+  "by_task": {
+   "": {
+    "checks": 60,
+    "kl": 0.005088392200634532,
+    "kl_90": 0.00735159797927854,
+    "over": 0.8833333333333333,
+    "tokens": 2880,
+    "changed": 142
+   }
+  },
+  "serving": 0,
+  "waiting": 0,
+  "skipped": 0
+ },
+ "3.5bit_generic_9MiB": {
+  "checks": 60,
+  "kl": 0.03385697153038898,
+  "kl_90": 0.06220501495626386,
+  "over": 0.9833333333333333,
+  "tokens": 2880,
+  "changed": 292,
+  "limit": 0.003,
+  "by_task": {
+   "": {
+    "checks": 60,
+    "kl": 0.03385697153038898,
+    "kl_90": 0.06220501495626386,
+    "over": 0.9833333333333333,
+    "tokens": 2880,
+    "changed": 292
+   }
+  },
+  "serving": 0,
+  "waiting": 0,
+  "skipped": 0
+ }
+}

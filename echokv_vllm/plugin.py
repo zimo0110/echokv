@@ -1,4 +1,5 @@
-"""vLLM general plugin: installs the EchoKV backend when ``ECHOKV_ENABLE=1``.
+"""vLLM general plugin: installs the EchoKV backend when ``ECHOKV_ENABLE=1``, and the live quality
+checks (check.py), which stock vLLM can run too, when ``ECHOKV_CHECK_RATE`` is set.
 
 Registered under the ``vllm.general_plugins`` entry point, so vLLM calls
 ``register`` in every process (engine core and each worker) before any
@@ -15,7 +16,12 @@ BACKEND_PATH = "echokv_vllm.backend.EchoKVAttentionBackend"
 
 
 def register() -> None:
-    if os.environ.get("ECHOKV_ENABLE", "0") != "1":
+    enabled = os.environ.get("ECHOKV_ENABLE", "0") == "1"
+    if enabled or os.environ.get("ECHOKV_CHECK_RATE"):
+        from echokv_vllm.engine import install as install_engine
+
+        install_engine()
+    if not enabled:
         return
     from vllm.platforms import current_platform
     from vllm.v1.attention.backends.registry import AttentionBackendEnum, register_backend

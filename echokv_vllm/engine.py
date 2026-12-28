@@ -1,0 +1,301 @@
+"""The part of EchoKV in vLLM's engine core: how many blocks vLLM may use (capacity.py) and live checks (check.py).
+
+``install`` puts a mixin in front of whichever scheduler class vLLM picks and adds a few methods to ``EngineCore``, which
+clients reach the same way in one process, with ``vllm serve`` or with several GPUs (control.py). Decisions travel to the workers
+with the step they belong to, as an extra attribute of vLLM's ``SchedulerOutput``.
+
+**More bits** (``Capacity.set``): fewer blocks. Free blocks with high ids are taken out of vLLM's hands, as far as running
+requests can spare them; meanwhile the watermark keeps new requests from taking their place. Once the last blocks before
+``limit`` are all collected, ``limit`` moves down and the workers turn their pages into memory for the others. Nobody is
+preempted for it: when running requests need blocks before the change is complete, they get them back.
+
+**Fewer bits**: more blocks, returned when a request needs one, since getting pages back can mean shrinking stored blocks.
+"""
+
+from __future__ import annotations
+
+import os
+from functools import partial
+
+from echokv_vllm import capacity
+from echokv_vllm.check import Checker
+from echokv_vllm.config import load_check, load_config
+
+SPARE = 4  # blocks each running request may still grow by before a block is taken out of use
+
+
+class Capacity:
+    """How many of vLLM's blocks are in use. ``limit``: what the workers were told; ``target``: where it should be."""
+
+    def __init__(self, sched, cfg, spec) -> None:
+        from echokv_vllm.tiered_cache import TieredLayout
+
+        self.s, self.mem_bits = sched, cfg.mem_bits
+        self.kv, self.pool = sched.kv_cache_manager, sched.kv_cache_manager.block_pool
+        self.n = self.pool.num_gpu_blocks
+        self.bs = spec.block_size
+        self._size = lambda bits: TieredLayout.per_token_bytes(spec.num_kv_heads, spec.head_size, bits, cfg.k_group, cfg.v_group)
+        self.floor = min(self.n, -(-sched.max_model_len // self.bs) + 1)  # one request of any length must fit
+        self.watermark = self.kv.watermark_blocks  # the user's own
+        self.bits = float(cfg.mem_bits)
+        self.limit = self.target = self.n
+        self.held: set[int] = set()  # block ids out of vLLM's hands: all from ``limit`` on, and some of ``wanted``'s range
+        self.wanted: set[int] = set()  # block ids still to be collected
+        self.executor = None  # set by ``_attach``
+        self.wait = 0  # steps before asking the workers again, after they had no room
+        self.preempted = self.preempted_by_change = 0  # the second: while a change kept blocks from running requests
+        if cfg.start_bits is not None:
+            self.set(cfg.start_bits)
+
+    def blocks_at(self, bits: float) -> int:
+        """Blocks a server started at ``bits`` would have in the same memory."""
+        return max(self.floor, int(self.n * self._size(self.mem_bits) / self._size(bits)))
+
+    def set(self, bits: float) -> None:
+        if not self.mem_bits <= bits <= 8:
+            raise ValueError(f"bits must be from {self.mem_bits:g} (ECHOKV_MEM_BITS, which sets the number of blocks) to 8, got {bits}")
+        self.bits, self.target = float(bits), self.blocks_at(bits)
+        self._release([b for b in self.held if b < self.limit])
+        self.wanted = set(range(self.target, self.limit))
+        self.wait = 0
+        self.step()
+
+    def state(self) -> dict:
+        return {
+            "bits": self.bits, "blocks": self.n, "blocks_in_use": self.limit, "blocks_target": self.target,
+            "tokens": (self.limit - 1) * self.bs, "changing": bool(self.wanted), "preempted": self.preempted,
+            "preempted_by_change": self.preempted_by_change,
+        }
+
+    # -- vLLM's blocks -----------------------------------------------------------
+
+    def _take(self, ids: list[int]) -> None:
+        for i in ids:
+            block = self.pool.blocks[i]
+            self.pool.free_block_queue.remove(block)
+            self.pool._maybe_evict_cached_block(block)
+            block.ref_cnt = 1
+        self.held.update(ids)
+
+    def _release(self, ids: list[int]) -> None:
+        self.held.difference_update(ids)
+        self.pool.free_blocks([self.pool.blocks[i] for i in sorted(ids)])
+
+    def step(self) -> None:
+        """Before vLLM puts a step together."""
+        s = self.s
+        need = len(s.running) + s._inflight_prefill_reserved_blocks()  # blocks running requests may ask for right now
+        if self.wanted:
+            free = self.pool.get_num_free_blocks()
+            grow = sum(min(SPARE, max(0, -(-(r.num_prompt_tokens + r.max_tokens - r.num_tokens) // self.bs))) for r in s.running)
+            room = free - max(need, grow + s._inflight_prefill_reserved_blocks())
+            if room > 0:
+                blocks = self.pool.blocks
+                ids = [i for i in sorted(self.wanted, reverse=True) if blocks[i].ref_cnt == 0][:room]
+                self._take(ids)
+                self.wanted.difference_update(ids)
+                self.limit = 1 + max(self.wanted, default=self.target - 1)
+            elif free < need:
+                self._give_back(need - free, self.n)
+        elif self.target > self.limit:
+            queue = s.waiting or s.kv_holding_waiting
+            if queue and len(s.running) < s.max_num_running_reqs:
+                need += -(-queue.peek_request().num_tokens // self.bs) + self.watermark
+            free = self.pool.get_num_free_blocks()
+            if free < need:
+                self._give_back(max(need - free, self.n // 32), self.target)
+        self.kv.watermark_blocks = self.watermark + len(self.wanted)
+
+    def _give_back(self, count: int, most: int) -> None:
+        """Return ``count`` blocks to vLLM: first those the workers do not know of yet, then lent ones, up to ``most``."""
+        loose = sorted(b for b in self.held if b < self.limit)[:count]
+        self._release(loose)
+        self.wanted.update(loose)
+        limit = min(self.limit + count - len(loose), most)
+        if limit <= self.limit:
+            return
+        if self.wait:
+            self.wait -= 1
+            return
+        if not all(self.executor.collective_rpc("apply_model", args=(partial(_return_pages, limit=limit),))):
+            self.wait = 16  # no room: try again when some blocks have finished. (Ranks that had it lend again.)
+            return
+        back = range(self.limit, limit)
+        self.limit = limit
+        self._release(list(back))
+        self.wanted.update(b for b in back if b >= self.target)
+
+    def all_free(self, reset):
+        """Run ``reset``, which insists that vLLM holds no blocks."""
+        ids = list(self.held)
+        self._release(ids)
+        try:
+            return reset()
+        finally:
+            self._take(ids)
+
+
+def _return_pages(model, limit: int) -> bool:
+    from echokv_vllm.control import iter_layers
+
+    stores = [impl.store for _, impl in iter_layers(model)]
+    if not stores or stores[0] is None or stores[0].pool.limit >= limit:
+        return True
+    return capacity.set_limit(stores, limit)
+
+
+class EchoKVScheduler:
+    """Mixin in front of vLLM's scheduler class."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        cfg, check = load_config() if _enabled() else None, load_check()
+        groups = self.kv_cache_config.kv_cache_groups
+        self.echokv_capacity = None
+        if cfg is not None and cfg.priced and cfg.controller.fixed_bits is None and len(groups) == 1:
+            self.echokv_capacity = Capacity(self, cfg, groups[0].kv_cache_spec)
+        elif cfg is not None and cfg.start_bits is not None:
+            raise ValueError("ECHOKV_START_BITS does not work with this model or these settings")
+        self.echokv_check = None
+        if check is not None:
+            mode = self.vllm_config.model_config.logprobs_mode
+            if mode != "raw_logprobs":
+                raise ValueError(f"ECHOKV_CHECK_RATE needs logprobs_mode raw_logprobs, not {mode}")
+            whole = None if self.scheduler_config.enable_chunked_prefill else self.max_num_scheduled_tokens
+            self.echokv_check = Checker(check, super().add_request, whole)
+            if self.echokv_capacity is not None:
+                self.echokv_check.bits = lambda: self.echokv_capacity.bits
+
+    def schedule(self, *args, **kwargs):
+        cap, check = self.echokv_capacity, self.echokv_check
+        if cap is not None:
+            cap.step()
+        out = super().schedule(*args, **kwargs)
+        keep = low = done = ()
+        if check is not None and out.total_num_scheduled_tokens:  # else the workers would not see the message
+            keep, low, done = check.scheduled(out.num_scheduled_tokens, lambda r: self.kv_cache_manager.get_block_ids(r)[0])
+        if cap is not None or keep or low or done:
+            out.echokv = capacity.Message(cap.limit if cap is not None else None, list(keep), list(low), list(done))
+        return out
+
+    def _preempt_request(self, *args, **kwargs):
+        cap = self.echokv_capacity
+        if cap is not None:
+            cap.preempted += 1
+            cap.preempted_by_change += bool(cap.wanted and cap.held)
+        return super()._preempt_request(*args, **kwargs)
+
+    def add_request(self, request) -> None:
+        if self.echokv_check is not None and request.request_id not in self.requests:
+            self.echokv_check.arrived(request)
+        super().add_request(request)
+
+    def finish_requests(self, request_ids, finished_status):
+        if request_ids is not None and not isinstance(request_ids, str):
+            request_ids = list(request_ids)
+        out = super().finish_requests(request_ids, finished_status)
+        if self.echokv_check is not None:
+            self.echokv_check.aborted(request_ids)
+        return out
+
+    def update_from_output(self, *args, **kwargs):
+        out = super().update_from_output(*args, **kwargs)
+        check = self.echokv_check
+        if check is not None:
+            old = len(check.done_blocks)
+            check.absorb(out)
+            self._forget(check.done_blocks[old:])
+        return out
+
+    def _forget(self, ids: list[int]) -> None:
+        """A check's blocks are useless once it is done: reuse them before any that a prefix may still hit."""
+        pool = self.kv_cache_manager.block_pool
+        for i in ids:
+            block = pool.blocks[i]
+            pool._maybe_evict_cached_block(block)
+            if block.ref_cnt == 0:
+                pool.free_block_queue.remove(block)
+                pool.free_block_queue.prepend_n([block])
+
+    def reset_prefix_cache(self, *args, **kwargs) -> bool:
+        reset = partial(super().reset_prefix_cache, *args, **kwargs)
+        return reset() if self.echokv_capacity is None else self.echokv_capacity.all_free(reset)
+
+
+# -- EngineCore methods, for control.py ------------------------------------------------
+
+
+def _attach(engine):
+    """The scheduler exists before anything here can see the engine, so it learns of it at the first request or call."""
+    s = engine.scheduler
+    if getattr(s, "echokv_capacity", None) is not None:
+        s.echokv_capacity.executor = engine.model_executor
+    if getattr(s, "echokv_check", None) is not None:
+        s.echokv_check.hasher = engine.request_block_hasher
+    return s
+
+
+def _set_bits(engine, bits: float) -> dict:
+    cap = getattr(_attach(engine), "echokv_capacity", None)
+    if cap is None:
+        raise ValueError("changing the bits needs ECHOKV_ENABLE=1 and tiers chosen by price (ECHOKV_SCORES), not pinned ones")
+    cap.set(bits)
+    return cap.state()
+
+
+def _engine_state(engine) -> dict:
+    s = _attach(engine)
+    cap, check = getattr(s, "echokv_capacity", None), getattr(s, "echokv_check", None)
+    return {"capacity": cap and cap.state(), "check": check and check.summary()}
+
+
+def _enabled() -> bool:
+    return os.environ.get("ECHOKV_ENABLE", "0") == "1"
+
+
+def install() -> None:
+    """Hook vLLM's engine core and model runners (idempotent)."""
+    from vllm.config import SchedulerConfig
+    from vllm.v1.core.sched.scheduler import Scheduler
+    from vllm.v1.engine.core import EngineCore
+
+    get = SchedulerConfig.get_scheduler_cls
+    if not getattr(get, "_echokv", False):
+
+        def get_scheduler_cls(self):
+            base = get(self)
+            if not issubclass(base, Scheduler) or issubclass(base, EchoKVScheduler):
+                return base
+            return type(f"EchoKV{base.__name__}", (EchoKVScheduler, base), {})
+
+        get_scheduler_cls._echokv = True
+        SchedulerConfig.get_scheduler_cls = get_scheduler_cls
+
+        add = EngineCore.add_request
+
+        def add_request(self, *args, **kwargs):
+            _attach(self)
+            return add(self, *args, **kwargs)
+
+        EngineCore.add_request = add_request
+        EngineCore.echokv_set_bits = _set_bits
+        EngineCore.echokv_state = _engine_state
+    if _enabled():
+        from vllm.v1.worker.gpu.model_runner import GPUModelRunner as V2
+        from vllm.v1.worker.gpu_model_runner import GPUModelRunner as V1
+
+        for runner in (V1, V2):
+            _pass_message(runner)
+
+
+def _pass_message(runner) -> None:
+    run = runner.execute_model
+    if getattr(run, "_echokv", False):
+        return
+
+    def execute_model(self, scheduler_output, *args, **kwargs):
+        capacity.message = getattr(scheduler_output, "echokv", None)
+        return run(self, scheduler_output, *args, **kwargs)
+
+    execute_model._echokv = True
+    runner.execute_model = execute_model

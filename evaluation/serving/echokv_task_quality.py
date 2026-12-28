@@ -14,6 +14,9 @@ so blocks are chosen, shrunk and reused all the time, as in a busy server. Three
 Retrieval and drift requests take few tokens and would never fill the cache by themselves, so they
 are mixed with "fillers": random prompts of the same length that keep generating.
 
+``--check`` also sends every forced request through the live check (echokv_vllm/check.py), which has no stock server to
+compare with, and prints its KL next to the one measured here: stock should read about 0, the others the same as here.
+
     python evaluation/serving/echokv_task_quality.py --configs stock echokv-int4 echokv-3bit --out quality.json
 """
 
@@ -97,6 +100,12 @@ def child(args) -> None:
     tok = llm.get_tokenizer()
     cache = llm.llm_engine.vllm_config.cache_config
     res = {"kv_capacity_tokens": (cache.num_gpu_blocks or 0) * cache.block_size}
+    if echokv:
+        from echokv_vllm import control
+
+        capacity = control.engine_state(llm)["capacity"]
+        if capacity:  # some blocks may be held back (ECHOKV_START_BITS)
+            res["kv_capacity_tokens"] = capacity["blocks_in_use"] * cache.block_size
 
     def state(name):
         if echokv:
@@ -135,25 +144,30 @@ def child(args) -> None:
         done = {i: o for (i, _), o in zip(order, outs)}
         return [done[i] for i in range(len(jobs))]
 
-    def forced_top(data):
+    def forced_top(data, task):
         """Make vLLM generate ``text`` after ``prompt``; its top log-probabilities at every token."""
         outs = under_load([(p, SamplingParams(temperature=0, max_tokens=len(a), logprobs=TOP, ignore_eos=True, detokenize=False,
-                                              extra_args={"force": a, "start": len(p)})) for p, a in data])
+                                              extra_args={"force": a, "start": len(p), "echokv_check": args.check, "echokv_task": task}))
+                           for p, a in data])
         for o, (_, a) in zip(outs, data):
             assert list(o.outputs[0].token_ids) == a, "vLLM did not generate the forced text"
         return [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs]
 
     if args.retrieval:
         data = retrieval_prompts(tok, args.retrieval, args.context)
-        top = forced_top(data)
+        top = forced_top(data, "retrieval")
         right = [all(max(d, key=d.get) == t for d, t in zip(x, a)) for x, (_, a) in zip(top, data)]
         res["retrieval"] = {"accuracy": float(np.mean(right)), "right": right, "top": top, "tokens": [a for _, a in data]}
         state("retrieval")
     if args.passages:
         n = args.context - args.forced
         data = [(p[:n], p[n:]) for p in passages(tok, args.passages, args.context)]
-        res["drift"] = {"top": forced_top(data), "tokens": [t for _, t in data]}
+        res["drift"] = {"top": forced_top(data, "drift"), "tokens": [t for _, t in data]}
         state("drift")
+    if args.check:
+        from echokv_vllm import control
+
+        res["check"] = control.finish_checks(llm)
     with open(args.child_out, "w") as f:
         json.dump(res, f)
 
@@ -208,6 +222,12 @@ def report(results: dict) -> str:
         c = (g or q or d or {}).get("cache")
         cell.append(f"{c['avg_bits_now']:.2f}" if c else "")
         out.append("| " + " | ".join(cell) + " |")
+    checks = [(name, part, r["check"]["by_task"][part], r[part].get("kl")) for name, r in results.items() if r.get("check")
+              for part in ("retrieval", "drift") if part in r["check"]["by_task"]]
+    if checks:
+        out += ["", "| live check | requests | its KL x 1000 | measured against stock | its 90% mark | top token changed |", "|---|---:|---:|---:|---:|---:|"]
+        out += [f"| {name}, {part} | {c['checks']} | {c['kl'] * 1e3:.2f} | {np.mean(kl_) * 1e3:.2f} | {c['kl_90'] * 1e3:.2f} | {c['changed']} of {c['tokens']} |"
+                for name, part, c, kl_ in checks if kl_]
     return "\n".join(out)
 
 
@@ -231,6 +251,7 @@ def main() -> None:
     p.add_argument("--fillers", type=int, default=64, help="extra requests that keep the cache full, per measurement")
     p.add_argument("--lead-fillers", type=int, default=32, help="how many of them start first")
     p.add_argument("--context", type=int, default=8192, help="tokens per retrieval prompt and passage")
+    p.add_argument("--check", action="store_true", help="compare the live check's KL with this one")
     p.add_argument("--enforce-eager", action="store_true")
     p.add_argument("--out", default="echokv_task_quality.json")
     p.add_argument("--child-out")
@@ -243,6 +264,8 @@ def main() -> None:
     for name in args.configs:
         tmp = f"{args.out}.{name}.tmp"
         env = dict(os.environ, VLLM_ALLOW_INSECURE_SERIALIZATION="1", **CONFIGS[name])
+        if args.check:
+            env["ECHOKV_CHECK_RATE"] = "0"  # only the requests that ask
         env["PYTHONPATH"] = os.pathsep.join([os.path.dirname(os.path.abspath(__file__)), env.get("PYTHONPATH", "")]).rstrip(os.pathsep)
         proc = subprocess.run([sys.executable, __file__, "--child-out", tmp, "--child-config", name] + sys.argv[1:], env=env)
         if not os.path.exists(tmp):  # vLLM can abort during teardown after finishing: the file is the success signal

@@ -56,7 +56,9 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
   until measured (`ChunkPool.hold`). Confirmed on an H100 for Mistral-7B and Qwen3-8B (RESULTS.md); Llama and Qwen2.5 not rerun. To test a rule on
   a real 7-8B model without a GPU: `results/live_score_sim/facts/` (about 35 s per 8K prompt, one layer in memory at a time).
 - Four models now (Mistral-7B, Qwen2.5-7B calibrated with the one command); full GSM8K within 1 point of stock. 3 bits is not safe.
-- **Next to build: the server finds its own memory setting from a quality limit,** [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Not started.
+- **Being built: the server finds its own memory setting from a quality limit,** [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Steps 1 (live checks,
+  `ECHOKV_CHECK_RATE`) and 2 (`control.set_bits` while running) work on a laptop, **not run on a GPU yet**. Step 3, connecting them, waits for the comparison
+  with simpler formats (4-bit keys, 2-bit values).
 - Next: [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md), GPU runs with commands and prices, and what is left to build.
 
 ### The fixed table alone (2026-12-27)
@@ -282,6 +284,8 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | `echokv_vllm/tiered_cache.py` | page layout, PyTorch oracle |
 | `echokv_vllm/live.py`, `kernels/score.py` | live scores: which queries are measured and when; the kernel that measures |
 | `echokv_vllm/pool.py`, `scores.py` | the chunk pool all layers share, which blocks give up precision, what each block is worth |
+| `echokv_vllm/engine.py` | hooks in vLLM's scheduler and engine core: which blocks are in use, sending checks, messages to the workers |
+| `echokv_vllm/capacity.py`, `check.py` | pages of unused blocks lent to the pool and back; quality of served requests against full precision |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |
 | `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, `shrink` (all layers' blocks in one launch), shared loaders in `common`, startup tuning in `tune` |
@@ -323,6 +327,8 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
   (`control.set_shrink_policy`, `pool.shrink`).
 - **A block missing from the batch counts as finished** (vLLM schedules every running request each step) and gives up its
   chunks first.
+- **Blocks from `pool.limit` on are not in use and their pages hold chunks** (negative ids). Never write to such a page, and move `limit` only through
+  `capacity.set_limit`. vLLM's watermark alone does not free their memory: 3.26 bits instead of 4 on Llama-3.1-8B.
 - **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
   shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.
@@ -343,7 +349,10 @@ There is no local GPU. Triton has no macOS wheels, so its tests skip here.
 ```bash
 .venv/bin/python -m pytest -q tests/echokv_vllm
 ```
-About 10 s. On 2026-12-27: 130 passed, 53 skipped (Triton and CUDA only).
+About 10 s. On 2026-12-28: 160 passed, 71 skipped (Triton and CUDA only).
+
+`-m slow tests/echokv_vllm/test_self_tuning.py` (with `TORCH_COMPILE_DISABLE=1`) boots real vLLM for live checks and bit changes: 1-2.5 min per test, two at a time.
+Exact numbers there depend on the number of CPU threads.
 
 ```bash
 TORCH_COMPILE_DISABLE=1 .venv/bin/python -m pytest -q -m slow tests/echokv_vllm/test_vllm_e2e.py

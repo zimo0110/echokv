@@ -12,6 +12,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from echokv_vllm.capacity import set_limit
 from echokv_vllm.host_slots import split_batch
 from echokv_vllm.kernels import decode as dec
 from echokv_vllm.tiered_cache import TieredLayout, new_stores, write_layers
@@ -20,14 +21,19 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 TRITON_OK = dec.HAS_TRITON and (DEVICE == "cuda" or os.environ.get("TRITON_INTERPRET") == "1")
 
 
-def build(h, d, bs, mem_bits, seq_lens, tier_plan, seed=0, num_blocks=None, layers=2):
-    """Fill a store with ``len(seq_lens)`` sequences; block i of each opens at tier_plan[i % n]."""
+def build(h, d, bs, mem_bits, seq_lens, tier_plan, seed=0, num_blocks=None, layers=2, lend=0):
+    """Fill a store with ``len(seq_lens)`` sequences; block i of each opens at tier_plan[i % n]. ``lend`` more blocks
+    stay unused and lend their pages (capacity.py)."""
     g = torch.Generator().manual_seed(seed)
     blocks_per_seq = [-(-n // bs) for n in seq_lens]
     num_blocks = num_blocks or sum(blocks_per_seq) + 3
     layout = TieredLayout(num_kv_heads=h, head_size=d, block_size=bs, mem_bits=mem_bits)
     # Two layers, and only the last one is used: its pages do not start where the buffer does.
-    store = new_stores(layout, num_blocks, layers, residual_slots=len(seq_lens) + 2, device=DEVICE)[-1]
+    store = new_stores(layout, num_blocks + lend, layers, residual_slots=len(seq_lens) + 2, device=DEVICE)[-1]
+    if lend:
+        pool = store.pool
+        set_limit(pool.stores, num_blocks)
+        pool._stack[: pool.free] = np.random.default_rng(seed).permutation(np.sort(pool._stack[: pool.free]))  # chunks land anywhere
     perm = torch.randperm(num_blocks, generator=g)
     table = torch.zeros(len(seq_lens), max(blocks_per_seq), dtype=torch.int32)
     nxt = 0

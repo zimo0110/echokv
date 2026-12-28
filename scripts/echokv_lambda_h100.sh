@@ -129,9 +129,22 @@ e2e_tests() {  # separate small engines side by side; correctness only, nothing 
   for i in "${names[@]}"; do tail -n 25 "$OUT/e2e_$i.txt"; done
   return $ok
 }
+tune_tests() {  # changing the bits while running, and live checks: one small engine at a time in each
+  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks) ok=0 i
+  local tests=('test_capacity_changes_while_running[path0]' 'test_capacity_changes_while_running[path1]'
+    test_bits_change_with_prefix_caching test_check_agrees_with_the_quality_benchmark test_checks_change_nothing_for_clients test_a_check_in_several_chunks)
+  for i in "${!tests[@]}"; do
+    ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_self_tuning.py::${tests[$i]}" \
+      > "$OUT/tune_${names[$i]}.txt" 2>&1 & pids+=($!)
+  done
+  for i in "${!pids[@]}"; do wait "${pids[$i]}" || { ok=1; echo "FAILED: ${tests[$i]}"; }; done
+  for i in "${names[@]}"; do tail -n 25 "$OUT/tune_$i.txt"; done
+  return $ok
+}
 if want check; then
   run unit unit_tests
   run e2e e2e_tests
+  run tune tune_tests
   if [ ${#FAILED[@]} -gt 0 ] && [ "${FORCE:-0}" != 1 ]; then
     echo "Checks failed (${FAILED[*]}): stopping before the benchmarks. Logs: $OUT/. FORCE=1 runs them anyway."
     exit 1

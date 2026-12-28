@@ -22,6 +22,22 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
+## Next: live checks and changing the bits, on a GPU (~40 min, ~$3)
+
+Steps 1 and 2 of [SELF_TUNING.md](SELF_TUNING.md) have only run on a laptop. vLLM uses another model runner on a GPU (V2), so this is the first time its half of the code runs.
+
+```
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup check out1k tasks" --hours 0.9 \
+  --settings "CONFIGS=echokv-3.5bit-live-auto echokv-3to3.5bit-live-auto; TASKS=stock echokv-int4 echokv-3.5bit-live-auto echokv-3to3.5bit-live-auto; TASK_ARGS=--check --gsm8k 0 --retrieval 48 --passages 32"
+```
+
+`echokv-3to3.5bit-live-auto` has the blocks of a 3-bit server and starts at 3.5 bits. The run stops after the tests if one fails (`tune_*.txt` are the new ones).
+
+- **Good:** in `tasks.txt`, "its KL" within 20% of "measured against stock" for INT4 and 3.5 bits; stock's 90% mark below 0.3 (x 1000). `3to3.5bit` within 3% of
+  `3.5bit` in tokens and speed, and no more drift.
+- **Expected miss:** stock's 90% mark may be near 0.4, as on the CPU in bf16. Then the limit has to stay well above it.
+- **Bad:** `tune_*` tests fail, or `3to3.5bit` is slower: then reading chunks from lent pages costs something the interpreter cannot show.
+
 ## Done: check the lost-fact fix
 
 **Every target met** (2026-12-28, $2.80): RESULTS.md, "The lost-fact fix on an H100".

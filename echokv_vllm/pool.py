@@ -24,6 +24,10 @@ alone would write many of them at INT2, a fact the prompt then asks for among th
 
 Scores are kept as levels, ``STEPS`` per factor of 2: moves are priced per level, and there are few levels.
 
+**Fewer tokens at more bits, while running.** Every block owns a page, used or not, so holding blocks back does not by itself
+give the others more memory. ``lend`` turns the pages of the top block ids into chunks, ``take_back`` returns them
+(capacity.py). Chunk ids count from the pool's start, so the lent ones, which lie before it, are negative.
+
 Everything here is a function of the batches seen, so tensor-parallel ranks decide alike.
 """
 
@@ -84,12 +88,14 @@ class ChunkPool:
         self.energy = np.zeros((layers, 2, n if live else 0), dtype=np.float32)  # their average, for K and V
         self.power = np.zeros_like(self.energy)  # ... to the power of ``live``
         self.level = np.zeros((layers, n), dtype=np.int64)
+        self.fixed = np.zeros(n, dtype=np.int8)  # see ``fix``
         self.held = np.zeros(n, dtype=np.int64)  # last step a block waits for its measurement in
         self.set_scores(load_scores("generic", layers, shared.block_size) if scores is None else scores)
         self.price = 0.0  # damage per chunk of the last move made
         # Free a little more than asked for, so that shrinks run in batches every few steps.
         self.slack = size // 64
         self.policy = None  # see control.set_shrink_policy
+        self.limit = n  # blocks from here on have lent their pages to the pool
         # Tokens written per tier, settled whenever a block's tier changes.
         self._mark = np.zeros((layers, n), dtype=np.int64)
         self._tok_tier = np.zeros((layers, 9), dtype=np.int64)
@@ -112,6 +118,15 @@ class ChunkPool:
             score = np.where(known, np.maximum((self.live[0][:, :, cls] * self.power[:, :, blocks]).sum(1), FLOOR * score), score)
         at = np.rint(STEPS * np.log2(np.maximum(score, 1e-300))) + _ONE
         self.level[:, blocks] = np.clip(at, 0, LEVELS - 1)
+        fixed = self.fixed[blocks]
+        if fixed.any():
+            self.level[:, blocks[fixed > 0]] = LEVELS - 1
+            self.level[:, blocks[fixed < 0]] = 0
+
+    def fix(self, blocks: np.ndarray, how: int) -> None:
+        """Overrule the scores of ``blocks`` until they are opened again: they give way last (``how`` 1) or first (-1)."""
+        self.fixed[blocks] = how
+        self._rescore(blocks)
 
     def relative(self, blocks: np.ndarray, energy: np.ndarray, request: np.ndarray) -> np.ndarray:
         """``energy`` (see ``measured``) scaled per request, so that the median ratio of live to table scores of
@@ -172,7 +187,7 @@ class ChunkPool:
         """Blocks opened now: number ``index`` of the ``count`` blocks of their request."""
         self.first[blocks], self.dist[blocks] = index == 0, count - index
         self.seen[blocks] = self.born[blocks] = self.shared.planner.step
-        self.weight[blocks] = self.held[blocks] = 0
+        self.weight[blocks] = self.held[blocks] = self.fixed[blocks] = 0
         self.cls[blocks] = block_class(self.first[blocks], self.dist[blocks])
         self._rescore(blocks)
 
@@ -205,6 +220,74 @@ class ChunkPool:
         """... and the levels that price their move to INT2."""
         held = self.held[blocks] > self.shared.planner.step
         return np.minimum(level + HOLD * held, LEVELS - 1) if held.any() else level
+
+    # -- lending pages -----------------------------------------------------
+
+    def set_pages(self, page_bytes: int, chunk_bytes: int) -> None:
+        """The pages, ``[layers, blocks]`` of them, end where the pool starts."""
+        n = self.shared.num_blocks
+        self._pages, self._cb = page_bytes, chunk_bytes
+        self.before = self.layers * n * page_bytes // chunk_bytes  # the lowest chunk id is -before
+        self._stack = np.concatenate([self._stack, np.zeros(self.before, dtype=np.int32)])
+
+    def _first_lent(self, limit: int) -> np.ndarray:
+        """Per layer, the first of the chunk ids that lie inside its pages from block ``limit`` on."""
+        n = self.shared.num_blocks
+        after = (self.layers - np.arange(self.layers)) * n  # pages from the layer's first one to the pool
+        start = (limit - after) * self._pages  # in bytes from the pool's start
+        end = (n - after) * self._pages
+        return np.minimum(-(-start // self._cb), end // self._cb)
+
+    def _resize(self, size: int) -> None:
+        self.size, self.slack = size, size // 64
+        if self.priced:
+            self.quote()
+
+    def lend(self, limit: int) -> np.ndarray:
+        """Use the pages of blocks ``limit`` and up, which nobody uses any more, as chunks. Returns the blocks."""
+        blocks = np.arange(limit, self.limit)
+        ls, bs = np.repeat(np.arange(self.layers), blocks.size), np.tile(blocks, self.layers)
+        self._settle(ls, bs)
+        self._release(ls, bs, 0)
+        self.tag[:, blocks] = self.on_device[:, blocks] = 0
+        self.weight[blocks] = self.held[blocks] = self.shared.fill_h[blocks] = 0
+        self.born[blocks] = np.iinfo(np.int64).max  # no measurement on its way applies
+        self.shared.planner.forget(blocks.tolist())
+        ids = np.concatenate([np.arange(a, b) for a, b in zip(self._first_lent(limit), self._first_lent(self.limit))])
+        self._stack[self.free : self.free + ids.size] = ids
+        self.free += ids.size
+        self.limit = limit
+        self._resize(self.size + ids.size)
+        return blocks
+
+    def take_back(self, limit: int):
+        """Give blocks below ``limit`` their pages back. Returns the chunks in use that must move, ``(layers, blocks,
+        which of the block's chunks, from, to)``; None, and nothing changes, if the stored blocks cannot make room.
+        The shrinks queued here must run on the device before the chunks move."""
+        going = np.zeros(self.before + 1, dtype=bool)  # by id + before; any id of the pool itself maps to the last
+        for a, b in zip(self._first_lent(self.limit), self._first_lent(limit)):
+            going[a + self.before : b + self.before] = True
+        gone = int(going.sum())
+        leaves = lambda ids: going[np.minimum(ids, 0) + self.before]
+        short = gone - self.free
+        if short > 0:
+            none = np.zeros(0, dtype=np.int64)
+            tags = self.tag[:, self.candidates(none)]
+            if NEXTRA[tags].sum() < short:
+                return None
+            empty = np.zeros((self.layers, 0), dtype=np.int64)
+            self._sell(short, none, none, empty, empty)
+        ls, bs, js = np.nonzero((np.arange(3) < NEXTRA[self.tag][:, :, None]) & leaves(self.table))
+        src = self.table[ls, bs, js]
+        stay = self._stack[: self.free]
+        stay = stay[~leaves(stay)]
+        self.free = stay.size - src.size
+        dst = stay[self.free :].copy()
+        self._stack[: self.free] = stay[: self.free]
+        self.table[ls, bs, js] = dst
+        self.limit = limit
+        self._resize(self.size - gone)
+        return ls, bs, js, src, dst
 
     # -- chunks ------------------------------------------------------------
 

@@ -15,6 +15,7 @@ import torch
 from echokv_vllm.kernels import shrink
 from echokv_vllm.kernels.decode import HAS_TRITON
 from echokv_vllm.quant import fake_quant, fake_quant_channels
+from echokv_vllm.capacity import set_limit
 from echokv_vllm.pool import NEXTRA
 from echokv_vllm.tiered_cache import TieredLayout, new_stores, write_layers
 
@@ -300,10 +301,12 @@ def test_backend_step_runs_the_queued_shrinks():
         assert st.tiers[5] == 8
 
 
-@pytest.mark.parametrize("mem_bits,priced,steps", [(2, False, 40), (3, True, 120), (3.5, False, 120), (4, True, 120), (6, False, 120), (8, False, 60)])
+@pytest.mark.parametrize("mem_bits,priced,steps", [(2, False, 40), (3, True, 120), (3.5, False, 120), (4, True, 120), (6, False, 120), (8, False, 60),
+                                                   (2, True, "lend"), (3, True, "lend"), (4, False, "lend")])
 def test_random_traffic_never_mixes_up_chunks(mem_bits, priced, steps):
     """Three layers, random prefills, decodes, block reuse, tiers and explicit shrinks. After every
-    step each chunk has one owner, and contents equal the round trips each block went through."""
+    step each chunk has one owner, and contents equal the round trips each block went through. "lend": the top blocks lend their pages and get them back, in between."""
+    lending, steps = steps == "lend", 150 if steps == "lend" else steps
     shape = SHAPES[0]
     h, d, bs, kg, _ = shape
     n = 10
@@ -316,9 +319,23 @@ def test_random_traffic_never_mixes_up_chunks(mem_bits, priced, steps):
     keys = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
     vals = [torch.zeros(n, bs, h, d, device=DEVICE) for _ in stores]
     history = track(pool)
+    size, moved, refused = pool.size, 0, 0
+    chunks_lent = lambda: [c for i in range(3) for c in range(-pool.before, 0)
+                           if (c - (i - 3) * n * L.page_bytes / L.chunk_bytes) >= pool.limit * L.page_bytes / L.chunk_bytes
+                           and c + 1 <= (i - 2) * n * L.page_bytes / L.chunk_bytes]
+    L = stores[0].layout
     for step in range(steps):
+        if lending and rng.random() < 0.4:
+            limit = int(rng.integers(4, n + 1))
+            before = pool.table.copy()
+            refused += not (ok := set_limit(stores, limit))
+            assert ok or (limit > pool.limit and np.array_equal(before, pool.table))
+            moved += (before != pool.table).sum()
+            fill[pool.limit :] = 0
+            assert pool.size == size + len(chunks_lent()) and all(st.tiers_in_sync() for st in stores if ok)
+            assert not pool.tag[:, pool.limit :].any() and not (pool.shared.block_res[pool.limit :] >= 0).any()
         rows = []
-        for b in rng.choice(n, size=rng.integers(1, 4), replace=False):
+        for b in rng.choice(pool.limit, size=rng.integers(1, 4), replace=False):
             fill[b] %= bs  # a full block is reused by another request
             m = min(int(rng.choice([1, 40, bs, bs] if fill[b] == 0 else [1, 5, bs])), bs - fill[b])
             rows.append(b * bs + np.arange(fill[b], fill[b] + m))
@@ -342,14 +359,16 @@ def test_random_traffic_never_mixes_up_chunks(mem_bits, priced, steps):
             if rng.random() < 0.5:
                 shrink.flush(stores)
         owned = pool.table[np.arange(3) < NEXTRA[pool.tag][:, :, None]].tolist()
-        assert sorted(owned + pool._stack[: pool.free].tolist()) == list(range(pool.size))
+        assert sorted(owned + pool._stack[: pool.free].tolist()) == chunks_lent() + list(range(size))
         if step % 10 == 9:
             shrink.flush(stores)
             for i, st in enumerate(stores):
-                assert torch.equal(st.tag.cpu(), torch.from_numpy(st.tiers))
+                assert st.tiers_in_sync()
                 for b in np.flatnonzero(fill == bs).tolist():
                     check(st, shape, b, keys[i][b], vals[i][b], history[i, b])
-    if 2 < mem_bits < 8:
+    if lending:
+        assert moved > 10
+    elif 2 < mem_bits < 8:
         assert pool.demoted.any() and (priced or pool.squeezed.any())  # by price, blocks open where they belong
 
 

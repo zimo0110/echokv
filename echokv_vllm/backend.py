@@ -52,6 +52,7 @@ from echokv_vllm._util import to_device
 from echokv_vllm.canary import canary_kl, ring_view
 from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
+from echokv_vllm import capacity
 from echokv_vllm import live as live_scores
 from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, live_blocks, opened_blocks, split_batch
 from echokv_vllm.kernels import shrink
@@ -346,10 +347,11 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             raise RuntimeError(f"unexpected KV cache: {len(caches)} views of {tuple(raw.shape)} in {storage.nbytes()} bytes")
         cfg = self.cfg
         safe = safe_bits(cfg.scores, len(caches)) if cfg.priced else None
-        if safe is not None and not 0 < safe <= cfg.mem_bits:
+        start = cfg.start_bits or cfg.mem_bits
+        if safe is not None and not 0 < safe <= start:
             logger.warning(
-                "EchoKV: calibration of %s %s, but ECHOKV_MEM_BITS=%g", cfg.scores,
-                f"vouches for {safe:g} bits or more" if safe else "found no budget that beats INT4", cfg.mem_bits,
+                "EchoKV: calibration of %s %s, but the server starts at %g", cfg.scores,
+                f"vouches for {safe:g} bits or more" if safe else "found no budget that beats INT4", start,
             )
         layout = TieredLayout(
             num_kv_heads=self._impls[0].num_kv_heads, head_size=self._impls[0].head_size, block_size=bs,
@@ -459,6 +461,11 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 self._measure = (k, float(last_ctx[:k].mean()))
             pool = self._impls[0].store.pool
             live = None
+            message = None if dummy or self._impls[0].store.only_int4 else capacity.message
+            if message is not None:
+                if message.limit is not None and message.limit != pool.limit:
+                    capacity.set_limit([impl.store for impl in self._impls], message.limit)
+                pool.fix(np.array(message.done, dtype=np.int64), -1)  # before ``place``: they may be opened again now
             if not dummy and not self._impls[0].store.only_int4:
                 live = live_blocks_of(cm, bs, lens)
                 if self._step % REFRESH_STEPS == 0:
@@ -466,6 +473,9 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                     if pool.priced:
                         pool.quote()
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
+                if message is not None:
+                    pool.fix(np.array(message.keep, dtype=np.int64), 1)
+                    pool.fix(np.array(message.low, dtype=np.int64), -1)
                 if self._live is not None:
                     rows = self._live.pick(cm, qsl, lens)
                     if rows is not None:

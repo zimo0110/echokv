@@ -176,6 +176,7 @@ def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residu
     for st in stores:
         st.all_headers = headers
     pool.stores = stores
+    pool.set_pages(layout.page_bytes, layout.chunk_bytes)
     return stores
 
 
@@ -232,8 +233,9 @@ class TieredKVCache:
         gap = chunks.storage_offset() - pages.storage_offset()
         assert gap % ALIGN == 0
         self.pool_off = gap // ALIGN
-        base = pages.storage_offset()
-        self._bytes = torch.as_strided(pages, (gap + chunks.numel(),), (1,), base)
+        # The PyTorch path counts from the start of the buffer: a chunk may lie before this layer's pages (``ChunkPool.lend``).
+        self._start = layer * n * L.page_bytes
+        self._bytes = torch.as_strided(pages, (self._start + gap + chunks.numel(),), (1,), pages.storage_offset() - self._start)
 
         shared = pool.shared
         if residual.shape[1:] != (L.k_group, h, d) or residual.shape[0] < 2:
@@ -287,7 +289,8 @@ class TieredKVCache:
 
     def tiers_in_sync(self) -> bool:
         """Does every page on the device hold the tier the host believes (a check: waits for the GPU)?"""
-        return bool(np.array_equal(self.tag.cpu().numpy(), self.pool.on_device[self.layer]))
+        n = self.pool.limit  # the pages after it hold chunks
+        return bool(np.array_equal(self.tag[:n].cpu().numpy(), self.pool.on_device[self.layer, :n]))
 
     def write_headers(self, rows: torch.Tensor, headers: torch.Tensor) -> None:
         """Apply ``header_rows`` (device index and int64 ``[rows, 2]`` tensors): in every layer, not just this one."""
@@ -296,7 +299,7 @@ class TieredKVCache:
     # -- addressing -------------------------------------------------------
 
     def _index(self, blk: torch.Tensor, off: torch.Tensor, bits: int, side: int):
-        """Byte positions (from the start of the pages) of each token's K (side=0) or V (side=1) codes: ``[n, H, bytes]``."""
+        """Byte positions (in ``_bytes``) of each token's K (side=0) or V (side=1) codes: ``[n, H, bytes]``."""
         L = self.layout
         dev = self.device
         tpc = L.tokens_per_chunk(bits)
@@ -305,7 +308,7 @@ class TieredKVCache:
         chunk = torch.where(j > 0, self.pool_off * ALIGN + ids * L.chunk_bytes, blk * L.page_bytes + L.offsets["data"])
         nb = L.head_size * bits // 8  # code bytes per token and head
         head = side * L.chunk_bytes // 2 + torch.arange(L.num_kv_heads, device=dev) * L.head_bytes
-        return (chunk + (off % tpc) * nb).view(-1, 1, 1) + head.view(1, -1, 1) + torch.arange(nb, device=dev)
+        return (self._start + chunk + (off % tpc) * nb).view(-1, 1, 1) + head.view(1, -1, 1) + torch.arange(nb, device=dev)
 
     def _write_side(self, blk, off, bits: int, codes: torch.Tensor, side: int) -> None:
         """Pack and store ``codes [n, H, D]`` as the K (side=0) or V (side=1) of each token."""

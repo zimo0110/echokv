@@ -29,6 +29,8 @@ CONFIGS = {
     # For any calibrated model: the table named like the model.
     **{f"echokv-{b}bit{live}-auto": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": on}
        for b in ("3", "3.5") for live, on in (("", "0"), ("-live", "1"))},
+    # As 3.5bit-live-auto, but with the blocks of a 3-bit server, some held back (capacity.py): should behave the same.
+    "echokv-3to3.5bit-live-auto": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "3", "ECHOKV_START_BITS": "3.5", "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": "1"},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 

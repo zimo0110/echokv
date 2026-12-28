@@ -48,6 +48,35 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Live checks and changing the bits while running (2026-12-28, laptop, not yet on a GPU)
+
+Steps 1 and 2 of [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Real vLLM 0.32.0 on the CPU, Qwen2.5-0.5B, fp32 unless noted, `generic` scores. Raw files:
+`results/self_tuning/20261228_laptop/`; the same checks are tests (`tests/echokv_vllm/test_self_tuning.py`).
+
+**Bits changed under load, against a server started there** (cache full, requests waiting; averages over those steps):
+
+| | tokens in the cache | average bits | preempted by the change |
+|---|---:|---:|---:|
+| started at 4 | 2,611 | 4.11 | |
+| started at 3, set to 4 | 2,623 (+0.5%) | 4.17 | 0 |
+| started at 6 | 1,822 | 6.15 | |
+| started at 3, set to 6 | 1,833 (+0.6%) | 6.29 | 0 |
+
+The cache is tiny (62 blocks at 3 bits). Host time at Llama-8B size (3,808 blocks, 32 layers): 1.6 ms to lend 760 blocks, 7 ms to return 119 of them to a full
+cache. The copies that go with it (175 MB) are untimed: they need a GPU.
+
+**The check against `task_quality`'s KL to stock, same forced texts** (KL x 1000):
+
+| | check | against stock | |
+|---|---:|---:|---|
+| INT4, 60 texts | 5.09 | 5.09 | |
+| 3.5 bits, full cache, 60 texts | 33.86 | 33.86 | small model, uncalibrated scores: says nothing about 3.5 bits in general |
+| 3 bits, full cache, check read in 2 chunks | 129.8 | 131.3 | earlier chunks come from the cache at INT8 |
+| stock, fp32 | 0.00 | 0 | bit-identical with 2 CPU threads, about 1e-11 with 3; the same in vLLM without any of our code |
+| stock, bf16, 40 requests | 0.11 | 0 | **78% under 0.0003, not the 90% planned**; 90% mark 0.0004 |
+
+If the check is made to read the served request's blocks on purpose, its KL falls from 3.6 to 1.0 (x 1000): the test for that would notice.
+
 ## The lost-fact fix on an H100: every target met (2026-12-28, commit `e56d5cb`)
 
 A prompt's blocks wait for their measurement at INT4 or better (next section). GPU tests pass: 201 unit (10 skipped), 10 real vLLM.

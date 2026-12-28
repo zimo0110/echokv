@@ -33,6 +33,17 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
                             >= 16, dividing the block size)
     ECHOKV_V_GROUP          head_dim elements per per-token V group (default 32)
     ECHOKV_RESIDUAL_SLOTS   open-K-group slots per layer (default max_num_seqs + 16)
+    ECHOKV_START_BITS       the average bits/element to start with, from ECHOKV_MEM_BITS to 8 (default: the same).
+                            ``control.set_bits`` changes it while the server runs (capacity.py)
+
+Quality checks on live traffic (check.py). They also work on stock vLLM, with ECHOKV_ENABLE=0:
+
+    ECHOKV_CHECK_RATE       share of requests to check, e.g. 0.01 (default: unset, no checks at all). A request can ask for
+                            a check or refuse it with ``extra_args={"echokv_check": True}``; 0 checks only those
+    ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.003). Only counted, nothing acts on it
+    ECHOKV_CHECK_LOG        append every result to this file, one JSON object per line
+    ECHOKV_CHECK_EVERY      a line in the server's log every so many checks (default 20)
+    ECHOKV_CHECK_SEED       which requests are picked (default: at random)
 
 Read elsewhere: ECHOKV_CUDAGRAPH=0 keeps attention out of full CUDA graphs
 (backend.py), ECHOKV_CHECK_HOST_SLOTS=1 checks the host slot mapping every
@@ -63,6 +74,16 @@ class EchoKVConfig:
     priced: bool = False  # ... and also when they open, instead of the controller's tier
     live: bool = False  # ... corrected by measuring
     live_interval: int = 0
+    start_bits: float | None = None  # None: mem_bits
+
+
+@dataclass(frozen=True)
+class CheckConfig:
+    rate: float = 0.0
+    limit: float = 0.003
+    log: str | None = None
+    every: int = 20
+    seed: int | None = None
 
 
 def _get(name: str, default, cast):
@@ -73,6 +94,20 @@ def _get(name: str, default, cast):
 def default_init_bits(mem_bits: float) -> int:
     """Highest tier every block can hold under the budget (INT4 is +0.7% perplexity at 8B)."""
     return max((b for b in SUPPORTED_BITS if b <= mem_bits), default=2)
+
+
+def load_check() -> CheckConfig | None:
+    """None: no checks, not even on request."""
+    rate = _get("ECHOKV_CHECK_RATE", None, float)
+    if rate is None:
+        return None
+    cfg = CheckConfig(
+        rate=rate, limit=_get("ECHOKV_CHECK_LIMIT", 0.003, float), log=_get("ECHOKV_CHECK_LOG", None, str),
+        every=_get("ECHOKV_CHECK_EVERY", 20, int), seed=_get("ECHOKV_CHECK_SEED", None, int),
+    )
+    if not 0 <= rate <= 1 or cfg.limit <= 0 or cfg.every < 1:
+        raise ValueError("ECHOKV_CHECK_RATE must be from 0 to 1, ECHOKV_CHECK_LIMIT above 0 and ECHOKV_CHECK_EVERY at least 1")
+    return cfg
 
 
 def load_config() -> EchoKVConfig:
@@ -108,6 +143,7 @@ def load_config() -> EchoKVConfig:
         priced=scores is not None,
         live=_get("ECHOKV_LIVE", "0", str) == "1",
         live_interval=_get("ECHOKV_LIVE_INTERVAL", 0, int),
+        start_bits=_get("ECHOKV_START_BITS", None, float),
     )
     if cfg.live and not cfg.priced:
         raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")
@@ -115,6 +151,8 @@ def load_config() -> EchoKVConfig:
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
     if not 2 <= cfg.mem_bits <= 8:
         raise ValueError(f"ECHOKV_MEM_BITS must be from 2 to 8, got {cfg.mem_bits}")
+    if cfg.start_bits is not None and not (cfg.priced and cfg.mem_bits <= cfg.start_bits <= 8):
+        raise ValueError("ECHOKV_START_BITS must be from ECHOKV_MEM_BITS to 8, and needs ECHOKV_SCORES")
     if cfg.canary_interval < 1 or cfg.live_interval < 0:
         raise ValueError("ECHOKV_CANARY_INTERVAL must be >= 1 and ECHOKV_LIVE_INTERVAL >= 0")
     if cfg.k_group < 16 or cfg.k_group & (cfg.k_group - 1):

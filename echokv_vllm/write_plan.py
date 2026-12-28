@@ -95,6 +95,14 @@ class WritePlanner:
         self.free.append(slot)
         res_ops.append((b, -1))
 
+    def forget(self, blocks: list[int]) -> None:
+        """These blocks are out of use: a later eviction must not write into them. (On the device ``block_res`` still
+        points at their slots.)"""
+        for b in blocks:
+            if b in self.block_slot:
+                self._release(self.block_slot[b], [])
+            self.sealed.pop(b, None)
+
     def plan(self, slot_mapping_cpu: torch.Tensor) -> WritePlan:
         self.step += 1
         bs, g = self.bs, self.g

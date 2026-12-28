@@ -53,9 +53,10 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
   the table on Qwen. Real output KL on small models (`results/live_score_sim/real4.py`) did find it. Quality claims need
   `evaluation/serving/echokv_task_quality.py` on a GPU.
 - **Facts were lost because the live score came too late** (2026-12-28): blocks were already written at INT2. They now wait at INT4 or better
-  until measured (`ChunkPool.hold`). Tested with real weights on a laptop, **not on a GPU yet**: first item of NEXT_RUNS. To test a rule on
+  until measured (`ChunkPool.hold`). Confirmed on an H100 for Mistral-7B and Qwen3-8B (RESULTS.md); Llama and Qwen2.5 not rerun. To test a rule on
   a real 7-8B model without a GPU: `results/live_score_sim/facts/` (about 35 s per 8K prompt, one layer in memory at a time).
 - Four models now (Mistral-7B, Qwen2.5-7B calibrated with the one command); full GSM8K within 1 point of stock. 3 bits is not safe.
+- **Next to build: the server finds its own memory setting from a quality limit,** [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Not started.
 - Next: [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md), GPU runs with commands and prices, and what is left to build.
 
 ### The fixed table alone (2026-12-27)

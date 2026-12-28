@@ -24,8 +24,8 @@ Use it with `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=
 first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
 
 - **What it gives:** 11% more room than INT4, and an output closer to the original.
-- **What is not shown:** better answers than INT4's, which are already good. 3 bits is not safe yet.
-- **Known weak spot:** at 3.5 bits Mistral-7B lost 1 of 96 facts that INT4 keeps. The cause is found and fixed; the fix still has to be confirmed on a GPU.
+- **What is not shown:** better answers than INT4's, which are already good. At 3 bits, text is no closer to the original than with INT4.
+- **Known weak spot:** at 3.5 bits Mistral-7B lost 1 of 96 facts that INT4 keeps. Fixed, and confirmed on a GPU for Mistral-7B and Qwen3-8B; 96 facts per model are too few to rule out more.
 - **Limits of these numbers:** one run each, some from different sessions, random-token prompts for speed, a small cache on purpose,
   four 7-8B models (all in RESULTS.md). At 32K prompts the speed equals INT4's. With 32 users each token after the first takes 11-13% longer than with INT4.
 
@@ -36,6 +36,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 |---|---|
 | [docs/IMPROVING_THE_CONTROLLER.md](docs/IMPROVING_THE_CONTROLLER.md) | how precisions are chosen, what is wrong, ideas, how to test one |
 | [RESULTS.md](RESULTS.md) | every measurement, with links to raw files |
+| [docs/SELF_TUNING.md](docs/SELF_TUNING.md) | next to build: the server finds its memory setting from a quality limit |
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |

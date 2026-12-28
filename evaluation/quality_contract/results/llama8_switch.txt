@@ -1,0 +1,43 @@
+87 requests: 23 text, 64 facts. INT4's own 90% quantile on text: 2.6 (KL x 1000)
+
+limit 1 | fewest bits with at most 10% over it: text 3.48, facts 2.50, half and half 3.01
+  step 0.25, delay 0: from 4 bits on text to 3.42, within 0.1 after 28 checks (spread between runs 0.21)
+    facts -> text: failing 0.34 in checks 1-10, 0.14 in 11-30, 0.10 in 31-100; under 12% again after 27; bits 2.54 -> 3.42
+    half and half: failing text 0.20, facts 0.00
+  step 0.25, delay 10: from 4 bits on text to 3.46, within 0.1 after 28 checks (spread between runs 0.32)
+    facts -> text: failing 0.77 in checks 1-10, 0.12 in 11-30, 0.05 in 31-100; under 12% again after 13; bits 2.54 -> 3.46
+    half and half: failing text 0.20, facts 0.00
+  step 1.0, delay 0: from 4 bits on text to 3.53, within 0.1 after 4 checks (spread between runs 0.41)
+    facts -> text: failing 0.19 in checks 1-10, 0.10 in 11-30, 0.10 in 31-100; under 12% again after 3; bits 2.62 -> 3.52
+    half and half: failing text 0.20, facts 0.00
+  step 1.0, delay 10: from 4 bits on text to 4.95, within 0.1 after 0 checks (spread between runs 1.68)
+    facts -> text: failing 0.69 in checks 1-10, 0.08 in 11-30, 0.11 in 31-100; under 12% again after 12; bits 2.65 -> 4.82
+    half and half: failing text 0.17, facts 0.00
+
+limit 2 | fewest bits with at most 10% over it: text 3.20, facts 2.50, half and half 2.60
+  step 0.25, delay 0: from 4 bits on text to 3.12, within 0.1 after 41 checks (spread between runs 0.22)
+    facts -> text: failing 0.22 in checks 1-10, 0.14 in 11-30, 0.10 in 31-100; under 12% again after 24; bits 2.52 -> 3.12
+    half and half: failing text 0.18, facts 0.01
+  step 0.25, delay 10: from 4 bits on text to 3.14, within 0.1 after 41 checks (spread between runs 0.31)
+    facts -> text: failing 0.40 in checks 1-10, 0.12 in 11-30, 0.08 in 31-100; under 12% again after 14; bits 2.52 -> 3.15
+    half and half: failing text 0.18, facts 0.00
+  step 1.0, delay 0: from 4 bits on text to 3.22, within 0.1 after 7 checks (spread between runs 0.41)
+    facts -> text: failing 0.15 in checks 1-10, 0.10 in 11-30, 0.10 in 31-100; under 12% again after 3; bits 2.56 -> 3.22
+    half and half: failing text 0.17, facts 0.00
+  step 1.0, delay 10: from 4 bits on text to 4.27, within 0.1 after 0 checks (spread between runs 1.45)
+    facts -> text: failing 0.39 in checks 1-10, 0.07 in 11-30, 0.08 in 31-100; under 12% again after 11; bits 2.57 -> 4.27
+    half and half: failing text 0.15, facts 0.00
+
+limit 3 | fewest bits with at most 10% over it: text 3.03, facts 2.50, half and half 2.50
+  step 0.25, delay 0: from 4 bits on text to 2.96, within 0.1 after 47 checks (spread between runs 0.22)
+    facts -> text: failing 0.15 in checks 1-10, 0.12 in 11-30, 0.10 in 31-100; under 12% again after 16; bits 2.52 -> 2.96
+    half and half: failing text 0.14, facts 0.01
+  step 0.25, delay 10: from 4 bits on text to 2.97, within 0.1 after 48 checks (spread between runs 0.29)
+    facts -> text: failing 0.17 in checks 1-10, 0.13 in 11-30, 0.09 in 31-100; under 12% again after 19; bits 2.52 -> 2.97
+    half and half: failing text 0.14, facts 0.01
+  step 1.0, delay 0: from 4 bits on text to 3.04, within 0.1 after 9 checks (spread between runs 0.42)
+    facts -> text: failing 0.11 in checks 1-10, 0.08 in 11-30, 0.08 in 31-100; under 12% again after 1; bits 2.56 -> 3.04
+    half and half: failing text 0.12, facts 0.01
+  step 1.0, delay 10: from 4 bits on text to 3.40, within 0.1 after 16 checks (spread between runs 0.94)
+    facts -> text: failing 0.16 in checks 1-10, 0.08 in 11-30, 0.07 in 31-100; under 12% again after 9; bits 2.57 -> 3.40
+    half and half: failing text 0.11, facts 0.01

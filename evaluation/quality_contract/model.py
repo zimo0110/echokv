@@ -162,7 +162,7 @@ def lookup(tok, i, prefill):
         body += ids
         kept.append((n, v))
     asked, value = kept[rng.randrange(len(kept))]
-    pad = enc("\n") * (room - len(body) + len(tail(names[0])) - len(tail(asked)))
+    pad = enc("\n")[-1:] * (room - len(body) + len(tail(names[0])) - len(tail(asked)))
     ids = pre + head + body + pad + tail(asked)
     assert len(ids) == prefill
     return torch.tensor([ids + enc(f" {value}")])

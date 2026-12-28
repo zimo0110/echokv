@@ -128,8 +128,9 @@ def main(steps: str = "", hours: float = 0, script: str = "h100", settings: str 
         print(f"== downloading {MODEL70} on CPU first")
         prefetch.remote(MODEL70)
     if script == "fast":
-        print(f"== downloading {MODEL8} on CPU first")
-        prefetch.remote(MODEL8)
+        model = extra.get("MODEL", MODEL8)
+        print(f"== downloading {model} on CPU first")
+        prefetch.remote(model)
     # "H100!": plain "H100" lets Modal substitute H200s (it did for 20261101_183932).
     rc = bench.with_options(gpu=f"H100!:{ngpu}", timeout=int(hours * 3600)).remote(steps, run_name, SCRIPTS[script], extra)
     dest = LOCAL_REPO / "results" / "echokv_gpu"

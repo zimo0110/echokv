@@ -26,6 +26,9 @@ CONFIGS = {
     # For Qwen/Qwen3-8B: its own table, alone and with live scores.
     **{f"echokv-{b}bit{live}-qwen3": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "qwen3-8b", "ECHOKV_LIVE": on}
        for b in ("3", "3.5") for live, on in (("", "0"), ("-live", "1"))},
+    # For any calibrated model: the table named like the model.
+    **{f"echokv-{b}bit{live}-auto": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": on}
+       for b in ("3", "3.5") for live, on in (("", "0"), ("-live", "1"))},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 

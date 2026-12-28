@@ -52,7 +52,7 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
 - **Do not trust predictions from gradients alone** (`budget.py`, pool replays): they missed a flaw that made live scores worse than
   the table on Qwen. Real output KL on small models (`results/live_score_sim/real4.py`) did find it. Quality claims need
   `evaluation/serving/echokv_task_quality.py` on a GPU.
-- Next: time per token under load, more models, one switch with a fallback to INT4 for uncalibrated models, a safe 3 bits.
+- Next: [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md), GPU runs with commands and prices, and what is left to build.
 
 ### The fixed table alone (2026-12-27)
 

@@ -48,7 +48,37 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
-## Why single facts were lost, and the fix (2026-12-28, laptop only: not on a GPU yet)
+## The lost-fact fix on an H100: every target met (2026-12-28, commit `e56d5cb`)
+
+A prompt's blocks wait for their measurement at INT4 or better (next section). GPU tests pass: 201 unit (10 skipped), 10 real vLLM.
+8 GiB of KV, one run per number. Raw files: `20261228_011626/` (Mistral), `20261228_011708/` (Qwen3). "Before": `20261227_232207/`, `20261227_231754/`.
+
+| check | before | **now** | INT4 | target |
+|---|---:|---:|---:|---|
+| Mistral lookup 41, KL x 1000 | 42.7, wrong | **0.01, right** | 0.00, right | right, below 1 |
+| Mistral lookups, mean KL x 1000 | 1.33 | **0.10** | 0.10 | no worse than INT4 |
+| Mistral text, mean / worst | 1.13 / 4.6 | **0.76 / 1.7** | 1.41 / 4.3 | no worse than 1.13 |
+| Mistral 8K / 1K, tok/s | 1,089 | **1,102** (2% below INT4) | 1,124 | within 3% of INT4 |
+| Qwen3 needle 12 at 3 bits, KL x 1000 | 213, wrong | **0.01, right** | 0.01, right | right |
+
+All of it, 3.5 and 3 bits. "Less damage" is INT4 / ours on the same 32 texts, 90% interval:
+
+| | INT4 | 3.5 live | 3 live |
+|---|---:|---:|---:|
+| Mistral: text | 1.41 | **0.76**, 1.9x less [1.6, 2.2] | 1.46, 1.0x [0.8, 1.2] |
+| Mistral: facts (needle / lookup) | 0.02 / 0.10 | 0.01 / 0.10 | 0.08 / 0.10 |
+| Mistral: right answers (stock 92 of 96) | 93 | 92 | 92 |
+| Qwen3: text | 3.14 | **2.49**, 1.3x less [1.1, 1.5] | 4.55, 0.7x [0.6, 0.9] |
+| Qwen3: facts (needle / lookup) | 0.01 / 0.12 | 0.01 / 0.11 | 0.01 / 0.12 |
+| Qwen3: right answers (stock 96 of 96) | 96 | 96 | 96 |
+
+- **No fact that stock gets right is lost any more,** at 3.5 or 3 bits. The four Mistral misses are stock's own; INT4 gets one of them (61) right.
+- **Qwen3's text did not improve:** 2.33 before, 2.49 now. That is noise: INT4 itself moved from 3.30 to 3.14.
+- **3 bits:** facts are safe here, text is not better than INT4's (equal on Mistral, worse on Qwen3).
+- Not rerun with the fix: Llama-3.1-8B, Qwen2.5-7B (its lookup 13), GSM8K, speed per user, 1K / 1K throughput, 32K prompts. The numbers for those
+  below are from before it. Lost facts were rare (1 of 96), so 96 lookups per model cannot rule them out.
+
+## Why single facts were lost, and the fix (2026-12-28, laptop)
 
 **Cause.** A prompt's blocks were written at the tier the table alone gives, often INT2, and the live score arrived three steps later.
 Precision given up cannot come back, so live scores hardly mattered for a prompt's own blocks. Mistral lookup 41: the answer sits in block 89 of 128.

@@ -22,10 +22,12 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Do this first: check the lost-fact fix (~$3)
+## Done: check the lost-fact fix
+
+**Every target met** (2026-12-28, $2.80): RESULTS.md, "The lost-fact fix on an H100".
 
 Single facts were lost because a prompt's blocks were written at INT2 before the live score arrived. They now wait at INT4 or better
-(`ChunkPool.hold`). It was tested on a laptop with the real weights and the real pool code (RESULTS.md, first section), **not on a GPU yet**.
+(`ChunkPool.hold`). It was tested on a laptop with the real weights and the real pool code (RESULTS.md) before this run.
 
 ```
 modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup check out8k tasks" --hours 0.6 \

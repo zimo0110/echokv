@@ -60,8 +60,8 @@ How it stays safe on models nobody has tried:
 - **It never recommends less than 3.5 bits.** Below that, one badly judged block can ruin an answer, and 8 texts do not show it
   (`results/live_score_sim/`, `cliff.txt`, `pick.txt`).
 - **It does not hang on the calibration being good.** On both 8B models, live scores with the other model's calibration, or with no
-  per-layer correction at all, are still predicted to beat INT4 on every held-out text at 3.5 bits, with 10-30% more damage than with
-  their own (`general_8b.txt`). Use 8 texts: on Qwen3-8B one text was not enough. Two calibrations of one model differ by 10-40% per
+  per-layer correction at all, are still predicted to beat INT4 on every held-out text at 3.5 bits, with total damage 20% lower to 10%
+  higher (borrowed) and 15-30% higher (none) than with their own (`general_8b.txt`). Use 8 texts: on Qwen3-8B one text was not enough. Two calibrations of one model differ by 10-40% per
   text, because sensitivities are sampled.
 
 These are predictions from gradients on 8 texts per model, not served requests; [RESULTS.md](../RESULTS.md) has those.

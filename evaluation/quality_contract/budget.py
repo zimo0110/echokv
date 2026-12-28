@@ -2,9 +2,12 @@
 
     python -m evaluation.quality_contract.budget --model unsloth/Llama-3.1-8B-Instruct --prefill 8192 32768 --out results/llama8
     python -m evaluation.quality_contract.budget --out results/llama8        # report only
+    python -m evaluation.quality_contract.budget --model Qwen/Qwen3-8B --out results/qwen3 --table   # new model for the plugin
 
 Calibrates once, at --calibrate-at tokens, and uses that calibration at every test length.
 Writes OUT_budget_calibration.npz (reused if present) and OUT_budget_long.json (appended to, so it resumes).
+--table only calibrates, checks the calibration on each text with that text left out, and writes the
+plugin's score table echokv_vllm/score_tables/MODEL.npz (or the given path), which ECHOKV_SCORES=auto finds.
 """
 
 import argparse
@@ -14,9 +17,46 @@ from pathlib import Path
 
 import numpy as np
 
-from .contract import blend, distance_map, fit_blend, fit_budget, map_at
+from .contract import blend, distance_map, fit_blend, fit_budget, g, map_at
 
 TASKS = ("needle", "lookup")
+SAFE_BITS = (3.5, 3.75, 4.0)  # budgets a calibration may recommend: 8 texts are too few to vouch for less
+TABLES = Path(__file__).resolve().parents[2] / "echokv_vllm" / "score_tables"
+
+
+def fit(C, E):
+    """(gain, distance map, blend weights) from true and measured block scores [text, layer, K/V, block]."""
+    gain = np.exp(np.log(C.sum(3) / E.sum(3)).mean(0))
+    held_out = np.stack([map_at(distance_map(np.delete(C, i, 0)), C.shape[-1]) for i in range(len(C))])
+    return gain, distance_map(C), fit_blend(C, gain[..., None] * E, held_out)
+
+
+def held_out_damage(C, E, budgets):
+    """Predicted damage relative to INT4, [budget, text]: each text is scored by a calibration that never saw
+    it, and all of them share one cache."""
+    scores = []
+    for i in range(len(C)):
+        gain, dmap, w = fit(np.delete(C, i, 0), np.delete(E, i, 0))
+        scores.append(blend(w, map_at(dmap, C.shape[-1]), gain[..., None] * E[i]).sum(1))
+    c = C.sum(2)
+    return np.stack([(c * g(fit_budget(np.stack(scores), b))).sum((1, 2)) for b in budgets]) / (c * g(4)).sum((1, 2))
+
+
+def write_table(calibration, path, block):
+    """The plugin's score table. ``safe_bits``: the lowest budget of SAFE_BITS from which on no held-out text
+    did worse than INT4; 0 if there is none (use plain INT4), absent if the calibration cannot tell."""
+    z = np.load(calibration)
+    out = dict(scores=z["dmap"].sum(1), block_size=block, static=z["dmap"], gain=z["gain"], w=z["w"])
+    if "E" in z.files:
+        budgets = (3.0, *SAFE_BITS)
+        damage = held_out_damage(z["C"], z["E"], budgets)
+        for b, d in zip(budgets, damage):
+            print(f"  {b:.2f} bits: predicted damage / INT4's on held-out texts: typical {np.exp(np.log(d).mean()):.2f}, worst {d.max():.2f}")
+        good = (damage[1:] < 1).all(1)
+        out["safe_bits"] = next((b for i, b in enumerate(SAFE_BITS) if good[i:].all()), 0.0)
+        print(f"  use ECHOKV_MEM_BITS={out['safe_bits']:g}" if out["safe_bits"] else "  not better than INT4 on this model: use ECHOKV_MEM_BITS=4 without scores")
+    np.savez(path, **out)
+    print("wrote", path)
 
 
 def calibrate(M, model, tok, a, path):
@@ -33,11 +73,8 @@ def calibrate(M, model, tok, a, path):
             M.free()
             print("calibrated", w, "predicted INT4 damage %.4f" % (C[-1].sum() / 225), flush=True)
     C, E = np.stack(C), np.stack(E)
-    gain = np.exp(np.log(C.sum(3) / E.sum(3)).mean(0))
-    held_out = np.stack([map_at(distance_map(np.delete(C, i, 0)), C.shape[-1]) for i in range(len(C))])
-    w = fit_blend(C, gain[..., None] * E, held_out)
-    dmap = distance_map(C)
-    np.savez(path, gain=gain, dmap=dmap, w=w, C=C)
+    gain, dmap, w = fit(C, E)
+    np.savez(path, gain=gain, dmap=dmap, w=w, C=C, E=E)
     return gain, dmap, w
 
 
@@ -70,7 +107,10 @@ def measure(a):
     from . import model as M
 
     model, tok = M.load(a.model)
-    gain, dmap, w = calibrate(M, model, tok, a, Path(f"{a.out}_budget_calibration.npz"))
+    calibration = Path(f"{a.out}_budget_calibration.npz")
+    gain, dmap, w = calibrate(M, model, tok, a, calibration)
+    if a.table is not None:
+        return write_table(calibration, a.table or TABLES / f"{a.model.rstrip('/').split('/')[-1].lower()}.npz", a.block)
     path = Path(f"{a.out}_budget_long.json")
     rows = json.loads(path.read_text()) if path.exists() else []
     done = {(r["prefill"], r["w"], r["i"]) for r in rows}
@@ -144,7 +184,11 @@ if __name__ == "__main__":
     p.add_argument("--budgets", type=float, nargs="+", default=[4, 3.5, 6])
     p.add_argument("--tasks", type=int, default=12, help="requests each of needle and lookup, per length")
     p.add_argument("--generic", type=int, default=3, help="ordinary-text requests per workload, per length")
+    p.add_argument("--table", nargs="?", const="", help="only calibrate, and write the plugin's score table (here)")
     a = p.parse_args()
+    if a.table is not None and not a.model:
+        p.error("--table needs --model")
     if a.model:
         measure(a)
-    report(f"{a.out}_budget_long.json")
+    if a.table is None:
+        report(f"{a.out}_budget_long.json")

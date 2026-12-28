@@ -1,0 +1,24 @@
+
+3 bits: mean, 95%, worst, worse than INT4 | already done before measuring (mean, worst; bits) | same memory, scores known from the start (mean, worst)
+  x2 (now)    0.53 1.42 5.77   8% | 0.24 0.94; 4.55 | 0.52 5.76
+      bad: request 21 (lookup) damage 5.77, 2.75 bits; before measuring 0.61; if known 5.76
+      bad: request 21 (lookup) damage 5.76, 2.78 bits; before measuring 0.61; if known 5.75
+      bad: request 21 (lookup) damage 5.76, 2.79 bits; before measuring 0.61; if known 5.75
+      bad: request 21 (lookup) damage 5.76, 2.79 bits; before measuring 0.61; if known 5.75
+      bad: request 21 (lookup) damage 5.76, 2.80 bits; before measuring 0.61; if known 5.75
+      bad: request 21 (lookup) damage 5.76, 2.80 bits; before measuring 0.61; if known 5.75
+  x8          0.58 2.68 5.77   8% | 0.13 0.86; 5.71 | 0.57 5.77
+  x64         0.68 3.43 7.09  12% | 0.00 0.02; 7.30 | 0.68 7.09
+  floor INT4  0.53 1.42 5.77   8% | 0.24 0.94; 4.55 | 0.52 5.76
+
+3.5 bits: mean, 95%, worst, worse than INT4 | already done before measuring (mean, worst; bits) | same memory, scores known from the start (mean, worst)
+  x2 (now)    0.26 0.76 0.91   0% | 0.18 0.87; 5.27 | 0.19 0.94
+      bad: request 32 (lookup) damage 0.91, 3.29 bits; before measuring 0.79; if known 0.84
+      bad: request 32 (lookup) damage 0.91, 3.30 bits; before measuring 0.79; if known 0.84
+      bad: request 32 (lookup) damage 0.91, 3.31 bits; before measuring 0.79; if known 0.84
+      bad: request 32 (lookup) damage 0.91, 3.32 bits; before measuring 0.79; if known 0.84
+      bad: request 32 (lookup) damage 0.91, 3.32 bits; before measuring 0.79; if known 0.84
+      bad: request 32 (lookup) damage 0.91, 3.33 bits; before measuring 0.79; if known 0.84
+  x8          0.21 0.75 1.06   0% | 0.03 0.22; 6.59 | 0.21 1.06
+  x64         0.23 0.76 1.08   2% | 0.00 0.01; 7.61 | 0.23 1.07
+  floor INT4  0.26 0.76 0.91   0% | 0.18 0.87; 5.27 | 0.19 0.94

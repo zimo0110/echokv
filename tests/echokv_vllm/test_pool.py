@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from echokv_vllm.pool import NEXTRA, ChunkPool
-from echokv_vllm.scores import CLASSES, block_class, load_scores, noise, table_names
+from echokv_vllm.scores import CLASSES, block_class, find_table, load_scores, noise, table_names
 from echokv_vllm.write_plan import SharedState
 
 L, N, BS = 6, 40, 64
@@ -165,5 +165,8 @@ def test_score_tables():
         load_scores("llama-3.1-8b-instruct", 16, 64)
     with pytest.raises(ValueError, match="generic"):
         load_scores("nope", 32, 64)
+    assert find_table("auto", "Qwen/Qwen3-8B") == "qwen3-8b" and find_table("generic", "a/b") == "generic"
+    with pytest.raises(ValueError, match="--model a/b"):
+        find_table("auto", "a/b")
     assert block_class(np.array([True, False, False]), np.array([9, 1, 1 << 20])).tolist() == [0, 1, CLASSES - 1]
     assert NEXTRA[[2, 4, 8]].tolist() == [0, 1, 3]

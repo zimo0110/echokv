@@ -8,3 +8,14 @@ Scripts as run, and what they printed. Damage is estimated, `sum C * noise(bits)
 - `dyn.py`, `dyn2.py` -> `pool.txt`: the real `ChunkPool` with requests coming and going; what an unmeasured block should count.
 - `spread.py` -> `neighbours.txt`: sharing a score with neighbouring blocks (no gain).
 - `blend.py` -> `blend.txt`: weights of table and measurement.
+
+Does it work in general? (`collect_q.py`: the same data for Qwen2.5-0.5B.)
+
+- `general.py` -> `general.txt`: number and kind of calibration texts, evidence from other layers, calibration borrowed from the other
+  model or none at all. At 3.5 bits all variants with live scores are close; sharing between layers is not a clear gain.
+- `pick.py` -> `pick.txt`: letting the calibration choose the budget. It is too optimistic below 3.5 bits. Also the spread of the
+  per-layer corrections, by model.
+- `cliff.py` -> `cliff.txt`: damage against bits per request. The worst case is one block at INT2 (87% of the damage) that table and
+  measurement both rank in the middle.
+- `fair.py` -> `fair.txt`, `tail.py` -> `tail.txt`: normalising scores per request, and protecting unmeasured blocks. Neither removes the
+  worst case at 3 bits; at 3.5 bits there is none.

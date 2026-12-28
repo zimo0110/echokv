@@ -70,3 +70,24 @@ def test_fit_budget_fills_the_pool_and_beats_the_uniform_choice(budget):
     assert budget - 0.01 < t.mean() <= budget
     if budget >= 4:
         assert (d * g(t)).sum() < (d * g(4)).sum()
+
+
+def test_table_recommends_a_budget_only_if_the_calibration_predicts_unseen_texts(tmp_path):
+    from echokv_vllm.scores import load_live, safe_bits
+    from evaluation.quality_contract.budget import fit, write_table
+
+    rng = np.random.default_rng(0)
+    C = np.exp(rng.normal(0, 3, (8, 6, 2, 64)))
+    for name, E, ok in (("good", C**2 * np.exp(rng.normal(0, 0.3, C.shape)), True), ("wrong", 1 / C**2, True), ("old", None, None)):
+        cal, table = tmp_path / f"{name}_cal.npz", tmp_path / f"{name}.npz"
+        gain, dmap, w = fit(C, C if E is None else E)
+        np.savez(cal, gain=gain, dmap=dmap, w=w, C=C, **({} if E is None else {"E": E}))
+        write_table(cal, table, 64)
+        assert load_live(str(table), 6, 64)[0].shape[:2] == (6, 2)
+        assert safe_bits(str(table), 6) == (None if ok is None else 3.5)
+    # Evidence that says nothing about the texts to come: calibrated on 7 that agree, the 8th is the opposite.
+    E = C**2
+    E[::2] = 1 / E[::2]
+    np.savez(cal, gain=np.ones((6, 2)), dmap=dmap, w=w, C=np.exp(3 * np.log(C)), E=E)
+    write_table(cal, table, 64)
+    assert safe_bits(str(table), 6) == 0

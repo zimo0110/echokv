@@ -1,0 +1,16 @@
+Llama-1B   8 texts                worst<1   picked {2.5: 9, 2.75: 11} | new prompts worse than INT4: 20.3%, worst 8.60
+Llama-1B   8 texts                worst<.5  picked {3: 20} | new prompts worse than INT4: 6.1%, worst 5.75
+Llama-1B   8 texts                worst<.33 picked {3.0: 1, 3.25: 19} | new prompts worse than INT4: 1.4%, worst 5.54
+Llama-1B   4 texts + 4 retrieval  worst<1   picked {2.5: 4, 2.75: 7, 3.0: 1, 3.25: 3, 3.5: 2, 3.75: 3} | new prompts worse than INT4: 9.9%, worst 5.97
+Llama-1B   4 texts + 4 retrieval  worst<.5  picked {0.0: 2, 2.75: 1, 3.0: 5, 3.25: 4, 3.5: 2, 3.75: 6} | new prompts worse than INT4: 4.0%, worst 5.69
+Llama-1B   4 texts + 4 retrieval  worst<.33 picked {0.0: 7, 3.0: 1, 3.25: 3, 3.5: 7, 4.0: 2} | new prompts worse than INT4: 2.1%, worst 5.26
+Qwen-0.5B  8 texts                worst<1   picked {2.5: 1, 2.75: 15, 3.0: 4} | new prompts worse than INT4: 2.2%, worst 2.44
+Qwen-0.5B  8 texts                worst<.5  picked {2.75: 2, 3.0: 1, 3.25: 16, 3.5: 1} | new prompts worse than INT4: 0.0%, worst 0.96
+Qwen-0.5B  8 texts                worst<.33 picked {3.0: 2, 3.25: 3, 3.5: 5, 3.75: 6, 4.0: 4} | new prompts worse than INT4: 0.0%, worst 0.84
+Qwen-0.5B  4 texts + 4 retrieval  worst<1   picked {2.5: 3, 2.75: 3, 3.0: 5, 3.25: 9} | new prompts worse than INT4: 4.4%, worst 2.76
+Qwen-0.5B  4 texts + 4 retrieval  worst<.5  picked {2.75: 1, 3.0: 3, 3.25: 7, 3.5: 4, 3.75: 5} | new prompts worse than INT4: 0.6%, worst 1.72
+Qwen-0.5B  4 texts + 4 retrieval  worst<.33 picked {0.0: 4, 3.0: 1, 3.25: 3, 3.5: 4, 3.75: 5, 4.0: 3} | new prompts worse than INT4: 0.0%, worst 0.63
+llama-3.1-8b-instruct gain K,V: median [0.00042577 0.00011213] spread over layers (p90/p10) [19.42791226 29.35639482] max/min [186.79298772 290.23323062]
+qwen3-8b gain K,V: median [5.19694396e-05 1.54346229e-05] spread over layers (p90/p10) [136.93817577 229.64310365] max/min [ 948.65334835 2437.82117155]
+Llama-1B gain p90/p10 [4.98236069 3.57538981] max/min [ 8.58438314 40.22892486] K/V median 1.932452021456574
+Qwen-0.5B gain p90/p10 [6.40176838 9.20520062] max/min [  52.85539078 1015.26492754] K/V median 3.328549560296386

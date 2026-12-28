@@ -40,6 +40,25 @@ def table_names() -> list[str]:
     return sorted(p.stem for p in TABLES.glob("*.npz"))
 
 
+def find_table(name: str, model: str) -> str:
+    """``auto`` is the shipped table named like the model (without its organisation), if there is one."""
+    if name != "auto":
+        return name
+    own = model.rstrip("/").split("/")[-1].lower()
+    if own not in table_names():
+        raise ValueError(
+            f"ECHOKV_SCORES=auto: no score table for {own}, only {table_names()}. Calibrate once (minutes on a GPU): "
+            f"python -m evaluation.quality_contract.budget --model {model} --out /tmp/{own} --table"
+        )
+    return own
+
+
+def safe_bits(name: str, layers: int) -> float | None:
+    """Lowest budget the calibration vouches for: 0 if none beat INT4, None if the table does not say."""
+    z = {} if name == "generic" else _open(name, layers)
+    return float(z["safe_bits"]) if "safe_bits" in z else None
+
+
 def _open(name: str, layers: int) -> dict[str, np.ndarray]:
     path = TABLES / f"{name}.npz"
     if not path.exists():

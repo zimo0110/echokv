@@ -1,0 +1,22 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights:   0%|          | 1/290 [00:00<00:48,  6.02it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 1711.81it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+calibrated wiki predicted INT4 damage 0.0043
+calibrated wiki predicted INT4 damage 0.0072
+calibrated math predicted INT4 damage 0.0059
+calibrated math predicted INT4 damage 0.0051
+Generating train split:   0%|          | 0/374 [00:00<?, ? examples/s]Generating train split: 100%|██████████| 374/374 [00:00<00:00, 17384.85 examples/s]
+Generating test split:   0%|          | 0/500 [00:00<?, ? examples/s]Generating test split: 100%|██████████| 500/500 [00:00<00:00, 239701.91 examples/s]
+Generating validation split:   0%|          | 0/90 [00:00<?, ? examples/s]Generating validation split: 100%|██████████| 90/90 [00:00<00:00, 66682.10 examples/s]
+Generating prompt split:   0%|          | 0/10 [00:00<?, ? examples/s]Generating prompt split: 100%|██████████| 10/10 [00:00<00:00, 9159.87 examples/s]
+calibrated code predicted INT4 damage 0.0092
+calibrated code predicted INT4 damage 0.0026
+Generating train split:   0%|          | 0/15011 [00:00<?, ? examples/s]Generating train split: 100%|██████████| 15011/15011 [00:00<00:00, 226287.67 examples/s]
+calibrated chat predicted INT4 damage 0.0065
+calibrated chat predicted INT4 damage 0.0042
+  3.00 bits: predicted damage / INT4's on held-out texts: typical 0.23, worst 1.09
+  3.50 bits: predicted damage / INT4's on held-out texts: typical 0.07, worst 0.51
+  3.75 bits: predicted damage / INT4's on held-out texts: typical 0.05, worst 0.36
+  4.00 bits: predicted damage / INT4's on held-out texts: typical 0.04, worst 0.18
+  use ECHOKV_MEM_BITS=3.5
+wrote /private/tmp/claude-501/-Users-zoir-dev-echokv/d8e99bcc-4810-43fb-8412-fa08169a2843/scratchpad/live/q05_table.npz
+.venv/bin/python -m evaluation.quality_contract.budget --model  --out   2048   4.49s user 1.85s system 24% cpu 25.930 total

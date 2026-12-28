@@ -27,7 +27,7 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 | Variable | Default | Meaning |
 |---|---|---|
 | `ECHOKV_MEM_BITS` | 4 | Memory budget in bits/element, any number from 2 to 8, averaged over the whole cache. vLLM sizes the cache for it. |
-| `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `llama-3.1-8b-instruct`, `generic` or a path. Replaces the controller. |
+| `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `auto` (the shipped table named like the model), `llama-3.1-8b-instruct`, `qwen3-8b`, `generic` or a path. Replaces the controller. |
 | `ECHOKV_LIVE` | 0 | 1: correct that table block by block with what each prompt's last queries read. Needs a calibrated table, not `generic`. |
 | `ECHOKV_LIVE_INTERVAL` | 0 | Steps between measurements of generating requests as well (0: never; 64 costs about 3% of the speed). |
 | `ECHOKV_TAU0` | 0.01 | Per-layer canary KL budget: the quality/memory knob. |
@@ -38,6 +38,29 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 
 Runtime control (read state, freeze, set tiers or τ) goes through
 `llm.apply_model` with the functions in `echokv_vllm/control.py`.
+
+
+### A new model
+
+Calibrate once, on one GPU (minutes at 8B; 26 s for a 0.5B model on a laptop):
+
+```
+python -m evaluation.quality_contract.budget --model ORG/NAME --out /tmp/name --table
+```
+
+It runs 8 sample texts, writes `echokv_vllm/score_tables/NAME.npz` and prints which budget to use. Then serve with
+`ECHOKV_SCORES=auto ECHOKV_LIVE=1 ECHOKV_MEM_BITS=3.5`.
+
+How it stays safe on models nobody has tried:
+
+- **The live score does most of the work; the table is the fallback.** On Qwen3-8B the calibration gave the table almost no weight.
+- **The calibration checks itself.** Every sample text is scored by a calibration that never saw it. The table's `safe_bits` is the
+  lowest of 3.5, 3.75 and 4 bits from which on no text did worse than INT4; if there is none it says so: use plain INT4.
+  The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.
+- **It never recommends less than 3.5 bits.** Below that, one badly judged block can ruin an answer, and 8 texts do not show it
+  (`results/live_score_sim/`, `cliff.txt`, `pick.txt`).
+- **Calibration is not optional.** Two small models did as well at 3.5 bits without one, but the per-layer corrections of the 8B models
+  are 20-230x apart (p90/p10; 4-9x in the small ones), more than the 25x between INT2's and INT4's noise.
 
 ## Design
 

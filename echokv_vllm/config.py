@@ -7,7 +7,8 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
     ECHOKV_MEM_BITS         memory budget, average bits/element over all layers: anything from
                             2 to 8, e.g. 3.5 (default 4, or ECHOKV_FIXED_BITS when that is set)
     ECHOKV_SCORES           choose tiers per block, by price (pool.py), from this table of how much
-                            blocks matter: a name from score_tables/, a file, or "generic". The
+                            blocks matter: a name from score_tables/, a file, "auto" (the table named
+                            like the model) or "generic". The
                             canary and controller are then off. Default: unset for budgets 2, 4, 6
                             and 8 (the controller picks a tier per layer), "generic" for others
     ECHOKV_LIVE             1 to let the running requests' own queries correct that table, block by

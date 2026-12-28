@@ -25,6 +25,7 @@ request), which is also the oracle the Triton kernels are tested against.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, replace
 from typing import ClassVar
@@ -58,9 +59,11 @@ from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_att
 from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
 from echokv_vllm.kernels.tune import tune_decode, warm_prefill
 from echokv_vllm.quant import SUPPORTED_BITS
-from echokv_vllm.scores import load_live, load_scores
+from echokv_vllm.scores import find_table, load_live, load_scores, safe_bits
 from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout, header_rows, make_stores, prepare
 from echokv_vllm.write_plan import SharedState, WriteMeta
+
+logger = logging.getLogger("vllm.echokv")
 
 # Upper bound on decode splits per sequence: the split grid is fixed so a
 # CUDA graph can replay it, and longer sequences use longer splits.
@@ -250,7 +253,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
     def __init__(self, kv_cache_spec, layer_names, vllm_config, device) -> None:
         super().__init__(kv_cache_spec, layer_names, vllm_config, device)
         _check_supported(vllm_config)
-        self.cfg = cfg = load_config()
+        cfg = load_config()
+        self.cfg = cfg = replace(cfg, scores=find_table(cfg.scores, vllm_config.model_config.model))
         num_heads = get_num_attention_heads_from_layers(vllm_config, layer_names) or (
             vllm_config.model_config.get_num_attention_heads(vllm_config.parallel_config)
         )
@@ -341,6 +345,12 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         ):
             raise RuntimeError(f"unexpected KV cache: {len(caches)} views of {tuple(raw.shape)} in {storage.nbytes()} bytes")
         cfg = self.cfg
+        safe = safe_bits(cfg.scores, len(caches)) if cfg.priced else None
+        if safe is not None and not 0 < safe <= cfg.mem_bits:
+            logger.warning(
+                "EchoKV: calibration of %s %s, but ECHOKV_MEM_BITS=%g", cfg.scores,
+                f"vouches for {safe:g} bits or more" if safe else "found no budget that beats INT4", cfg.mem_bits,
+            )
         layout = TieredLayout(
             num_kv_heads=self._impls[0].num_kv_heads, head_size=self._impls[0].head_size, block_size=bs,
             mem_bits=cfg.mem_bits, k_group=cfg.k_group, v_group=cfg.v_group,

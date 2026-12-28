@@ -48,6 +48,32 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## A second model, Qwen3-8B: a flaw found and fixed (2026-12-27)
+
+Calibrated with one command (`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model"). One Modal H100, 8 GiB of KV, one run per number. Raw
+files: `20261227_180627/` (speed, quality before the fix), `20261227_185012/` (quality after it, commit `4784ffc`).
+
+| | stock | INT4 | 3.5 bits, table | 3.5 bits, live, before | **3.5 bits, live** | 3 bits, live |
+|---|---:|---:|---:|---:|---:|---:|
+| KV tokens in 8 GiB | 58,240 | 171,840 | 190,912 | 190,912 | 190,912 | 214,656 |
+| 256 x (1K in, 1K out), tok/s | 3,187 | 4,837 (1.52x) | - | 4,932 (1.55x) | not run | - |
+| 64 x (8K in, 1K out), tok/s | 529 | 891 (1.69x) | - | 992 (1.88x) | not run | - |
+| KL to stock x 1000, full cache | 0 | 3.11 ± 0.19 | **2.20 ± 0.18** | 3.89 ± 0.72 | **2.27 ± 0.29** | 5.36 ± 0.88 |
+| INT4's KL / this [90% interval] | | 1 | 1.4 [1.2, 1.6] | 0.8 [0.6, 1.1] | 1.4 [1.1, 1.7] | 0.6 [0.4, 0.8] |
+| passages worse than INT4, of 32; worst KL (INT4's: 7.0) | | | 4; 6.4 | 13; 19.3 | 5; 9.7 | 21; 22.5 |
+| retrieval at 8K, exact answers | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 |
+
+- **The flaw:** live scores did more damage than the table alone. Measured blocks lost about 10x of their value just by being measured
+  (the calibration fits the typical block, the table holds the average, which a few blocks dominate), and requests whose queries
+  measure high took memory from the others. The test's random-token fillers do.
+- **The fix:** every request's live scores are scaled so that its typical block scores what the table says (`ChunkPool.relative`). On the
+  same 32 passages the damage fell 1.7x [1.4, 2.0].
+- **On this model live scores do not beat the table:** 1.0 [0.8, 1.2]. They are better on 23 of 32 passages, but have the worse tail.
+- **3 bits is too low here.** 3.5 bits holds on both models.
+- **Predictions from gradients are not enough.** They said live scores would be safe on Qwen before the fix, because they looked at
+  requests one by one. The replay of the whole test (`results/live_score_sim/replay.py`) shows the flaw, but still favours live scores
+  over the table, which the H100 does not confirm.
+
 ## Live scores in the plugin: precision follows what requests read (2026-12-27)
 
 `ECHOKV_LIVE=1` on top of the score table. When a prompt has been read, its last 8 queries are used to measure how much

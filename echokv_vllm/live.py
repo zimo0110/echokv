@@ -4,7 +4,7 @@ A step's attention keeps a copy (``stash``) of a few query rows and their output
 
 * the last ``PROMPT_ROWS`` rows of every prompt chunk: they read the prompt the way its answer will. (On the
   1B model these beat the last query alone and 128 trailing ones, evaluation/quality_contract.)
-* every ``interval`` steps, the current query of every generating request.
+* every ``interval`` steps (0: never), the current query of every generating request.
 
 The next build launches kernels/score.py on them, before anything else touches the cache. The builds after
 that run on without waiting; two builds later the result is on the host and enters ``ChunkPool.measured``.
@@ -63,7 +63,7 @@ class LiveScores:
         if prefill:
             ends = np.array([(max(qs, qe - PROMPT_ROWS), qe - 1) for qs, qe, _, _ in prefill])
             groups.append((np.array(prefill_reqs), np.linspace(ends[:, 0], ends[:, 1], PROMPT_ROWS, axis=1)))
-        if self.steps % self.interval == 0:
+        if self.interval and self.steps % self.interval == 0:
             one = np.flatnonzero((np.diff(qsl) == 1) & (lens > 0))
             one = np.roll(one, -(self.steps // self.interval) * ROWS)  # more requests than rows: take turns
             groups.append((one, qsl[one][:, None]))

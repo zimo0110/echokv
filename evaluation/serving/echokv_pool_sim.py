@@ -16,7 +16,7 @@ import time
 import numpy as np
 
 from echokv_vllm.pool import NEXTRA, ChunkPool
-from echokv_vllm.scores import block_class, load_scores, noise
+from echokv_vllm.scores import block_class, load_live, load_scores, noise
 from echokv_vllm.write_plan import SharedState
 
 
@@ -32,10 +32,13 @@ def main() -> None:
     p.add_argument("--batch-tokens", type=int, default=16384)
     p.add_argument("--max-num-seqs", type=int, default=256)
     p.add_argument("--no-warmup", action="store_true", help="leave out the burst of one-block requests vLLM starts with")
+    p.add_argument("--live", action="store_true", help="live scores, from made-up measurements: what the bookkeeping costs")
     a = p.parse_args()
     bs, L = 64, a.layers
     shared = SharedState(a.blocks, bs, 32, a.max_num_seqs + 16, kref_window=32, device="cpu")
-    pool = ChunkPool(shared, L, int((a.mem_bits / 2 - 1) * L * a.blocks), load_scores(a.scores, L, bs), True, reuse=False)
+    pool = ChunkPool(shared, L, int((a.mem_bits / 2 - 1) * L * a.blocks), load_scores(a.scores, L, bs), True, reuse=False,
+                     live=load_live(a.scores, L, bs) if a.live else None)
+    rng = np.random.default_rng(0)
     free, spent, step = list(range(a.blocks))[::-1], 0.0, 0
 
     def write(opened, index, count, live):
@@ -55,6 +58,14 @@ def main() -> None:
         shared.last_h[o] = shared.planner.step
         return n
 
+    def measure(groups, queries):
+        nonlocal spent
+        b = np.concatenate([np.array(r[1][: (a.input_len + r[0]) // bs], dtype=np.int64) for r in groups])
+        e = np.exp(rng.normal(-3, 3, (L, 2, b.size))).astype(np.float32)
+        t = time.perf_counter()
+        pool.measured(b, e, np.full(b.size, queries), shared.planner.step)
+        spent += time.perf_counter() - t
+
     none = (np.zeros(0, dtype=np.int64),) * 3
     if not a.no_warmup:
         for i in range(0, a.blocks, a.max_num_seqs):
@@ -62,7 +73,7 @@ def main() -> None:
             write(b, np.zeros_like(b), np.ones_like(b), lambda: none)
     waiting = [[0, []] for _ in range(a.prompts)]  # tokens generated, blocks
     running: list = []
-    rows, shrinks = [], 0
+    rows, shrinks, same = [], 0, []
     weight = np.concatenate([pool.scores], 1)
     nz = np.array([0.0] * 9)
     for b in (2, 4, 8):
@@ -104,10 +115,15 @@ def main() -> None:
         blocks = [r[1][i] for r, i in op]
         idx, cnt = [i for _, i in op], [len(r[1]) for r, _ in op]
         shrinks += write(blocks, idx, cnt, live)
+        if a.live and step % 64 == 0 and running:
+            measure(running, 1)
+        if a.live and (new := list({id(r): r for r, i in op if i == 0}.values())):
+            measure(new, 8)
         if step % 8 == 0 and running:
             b, i, c = live()
             tags = pool.tag[:, b]
             w = weight[:, block_class(i == 0, c - i)]
+            same.append((tags[:, 1:] == tags[:, :-1])[:, np.diff(i) == 1].mean())
             rows.append((step, len(running), b.size / a.blocks, *[(tags == x).mean() for x in (8, 4, 2)],
                          (w * nz[tags]).sum() / (w * nz[4]).sum(), NEXTRA[pool.tag].sum() / pool.size, pool.price, shrinks))
             shrinks = 0
@@ -117,7 +133,7 @@ def main() -> None:
                 free[:0] = r[1]  # vLLM reuses the longest-free block first
         step += 1
     print(f"{step} steps, host {spent / step * 1e3:.2f} ms per step; opened below the tier asked for: "
-          f"{pool.downgraded.sum() / pool.opened.sum():.0%}")
+          f"{pool.downgraded.sum() / pool.opened.sum():.0%}; neighbours at the same tier: {np.mean(same):.0%}")
     print(f"{'step':>11} {'running':>8} {'in use':>7} {'INT8':>6} {'INT4':>6} {'INT2':>6} {'damage':>7} {'pool used':>10} {'price':>9} {'shrinks/step':>13}")
     for part in np.array_split(np.array(rows), 12):
         m = part.mean(0)

@@ -659,7 +659,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
                 )
         # The canary's (or live scores') query rows; the builder measures at the next step. A
         # graph captures the copy unconditionally (its rows are valid either way).
-        if md.fire or _capturing(query):
+        if md.fire or (_capturing(query) and not (self.cfg.live and self.cfg.live_interval == 0)):
             torch.index_select(query, 0, md.canary_rows, out=self.stash)
             if self.stash_out is not None:
                 torch.index_select(output.view(output.shape[0], *query.shape[1:]), 0, md.canary_rows, out=self.stash_out)

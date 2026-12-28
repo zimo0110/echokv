@@ -1,30 +1,32 @@
 # EchoKV
 
 EchoKV makes the memory an LLM uses for past tokens (the KV cache) smaller, so a GPU can serve more
-requests at once. It is a plugin for stock vLLM 0.32.0 (`echokv_vllm/`, no fork) that stores each
-layer's cache at INT8, INT4 or INT2, and can choose the precision live.
+requests at once. It is a plugin for stock vLLM 0.32.0 (`echokv_vllm/`, no fork). INT4 treats the whole cache
+alike; EchoKV gives every 64-token block of every layer INT8, INT4 or INT2, by how much the output depends on it.
 
 ## Where it stands (2026-12-27)
 
-Llama-3.1-8B on one H100, with the same 8 GiB of cache memory for every configuration:
+At 3.5 bits on average with live scores, one H100, the same cache memory for every column:
 
-| | stock vLLM | EchoKV INT4 | EchoKV live, 6-bit budget |
+| | stock vLLM | INT4 | **EchoKV** |
 |---|---:|---:|---:|
-| tokens the cache holds | 65,536 | 195,072 (**2.98x**) | 139,456 (2.13x) |
-| 1K in / 1K out, tokens per second | 3,530 | 5,356 (**1.52x**) | 5,136 (1.45x) |
-| 8K prompts, 16 users, tokens per second | 463 | 614 (**1.33x**) | 615 (1.33x) |
-| the same: median wait for the first token | 4.8 s | **1.3 s** | 1.3 s |
-| the same: median time per output token | **12 ms** | 21 ms | 21 ms |
-| extra loss on WikiText, 2K context (nats) | 0 | +0.0050 | +0.0050 |
+| **Llama-3.1-8B:** tokens the cache holds | 1x | 2.98x | **3.31x** |
+| tokens per second, 1K in / 1K out | 1x | 1.54x | **1.76x** |
+| tokens per second, 8K in / 1K out | 1x | **1.78x** | 1.77x |
+| drift from the full-precision model (KL x 1000) | 0 | 2.43 | **1.20** |
+| **Qwen3-8B:** tokens the cache holds | 1x | 2.95x | **3.28x** |
+| tokens per second, 1K in / 1K out | 1x | 1.52x | **1.55x** |
+| tokens per second, 8K in / 1K out | 1x | 1.69x | **1.90x** |
+| drift from the full-precision model (KL x 1000) | 0 | 3.11 | **2.22** |
+| facts found in 8K prompts, both models | 96/96 | 96/96 | 96/96 |
 
-- **Works:** the storage and the GPU kernels. INT4 beat stock's throughput in every H100 test
-  of the current kernels, for a very small loss in quality.
-- **Does not work yet:** choosing precisions live. It has not beaten fixed INT4 on any test.
-  **This is where help is wanted:** see
-  [docs/IMPROVING_THE_CONTROLLER.md](docs/IMPROVING_THE_CONTROLLER.md).
-- **Limits of these numbers:** one run per configuration, random-token prompts for speed, a small cache
-  on purpose, and quality measured only as loss on WikiText. 70B was last measured before
-  these kernels, when it was slightly slower than stock.
+Use it with `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. Another model needs one calibration command
+first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
+
+- **What it gives:** 11% more room than INT4, and an output closer to the original.
+- **What is not shown:** better answers than INT4's, which are already good. 3 bits is not safe yet.
+- **Limits of these numbers:** one run each, some from different sessions, random-token prompts for speed, a small cache on purpose,
+  two 8B models. At 32K prompts the speed equals INT4's. Speed per user under load has not been measured with live scores.
 
 The paper drafts in this repo (`paper/`, `PAPER_DRAFT.md`) describe an older version, and their main
 accuracy claim did not hold up when repeated. Use the documents below instead.
@@ -36,7 +38,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |
-| [LOGS/](LOGS/) | work log per session; the latest is `session_20261226_15.md` |
+| [LOGS/](LOGS/) | work log per session; the latest is `session_20261227_20.md` |
 
 ## Run the GPU validation
 

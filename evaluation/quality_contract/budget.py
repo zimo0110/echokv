@@ -21,6 +21,8 @@ from .contract import blend, distance_map, fit_blend, fit_budget, g, map_at
 
 TASKS = ("needle", "lookup")
 SAFE_BITS = (3.5, 3.75, 4.0)  # budgets a calibration may recommend: 8 texts are too few to vouch for less
+QUERIES = 8  # last queries of a prompt that measure its blocks, as in the plugin (live.PROMPT_ROWS)
+TRUST = 0.75  # in the live score; the rest leans on the table. Blocks that nothing has read yet may be read later
 TABLES = Path(__file__).resolve().parents[2] / "echokv_vllm" / "score_tables"
 
 
@@ -28,7 +30,8 @@ def fit(C, E):
     """(gain, distance map, blend weights) from true and measured block scores [text, layer, K/V, block]."""
     gain = np.exp(np.log(C.sum(3) / E.sum(3)).mean(0))
     held_out = np.stack([map_at(distance_map(np.delete(C, i, 0)), C.shape[-1]) for i in range(len(C))])
-    return gain, distance_map(C), fit_blend(C, gain[..., None] * E, held_out)
+    w = fit_blend(C, gain[..., None] * E, held_out)
+    return gain, distance_map(C), TRUST * w + (1 - TRUST) * np.array([0.0, 1.0, 0.0])
 
 
 def held_out_damage(C, E, budgets):
@@ -108,6 +111,7 @@ def policies(scores, budgets, L, B, rng):
 def measure(a):
     from . import model as M
 
+    M.QUERIES = QUERIES
     model, tok = M.load(a.model)
     calibration = Path(f"{a.out}_budget_calibration.npz")
     gain, dmap, w = calibrate(M, model, tok, a, calibration)

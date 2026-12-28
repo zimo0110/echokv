@@ -1,0 +1,50 @@
+real_q05.json | damage / INT4's: ratio of means, worst ratio, share worse
+  @3.5                                text (12)                   tasks (8)                   all, geo mean of request ratios
+  table @3.5                            0.58    1.38   17%          0.11    4.02   25%        0.26
+  oracle @3.5                           0.30    0.74    0%          0.00    0.22    0%        0.07
+  live as shipped (weights of 128) @3.5  0.56    1.13   17%          0.01    0.23    0%        0.14
+  weights of 8 @3.5                     0.58    1.33   25%          0.01    0.18    0%        0.13
+  measure 128, weights of 128 @3.5      0.65    2.07   25%          0.06    7.16   25%        0.18
+  shipped x table, geometric @3.5       0.55    1.38   17%          0.01    2.16   12%        0.13
+  shipped + table @3.5                  0.59    1.45   17%          0.01    2.18   12%        0.13
+  max of shipped, table @3.5            0.64    1.61   17%          0.00    0.17    0%        0.11
+  w8 x table, geometric @3.5            0.55    1.39   17%          0.01    2.14   12%        0.13
+  w8 + table @3.5                       0.57    1.42   17%          0.01    2.42   12%        0.13
+  max of w8, table @3.5                 0.60    1.58   17%          0.01    2.09   12%        0.13
+  @3                                text (12)                   tasks (8)                   all, geo mean of request ratios
+  table @3                              1.30    3.26   50%          0.14    2.50   25%        0.65
+  oracle @3                             1.15    2.41   42%          0.01    3.99   12%        0.33
+  live as shipped (weights of 128) @3   1.67    3.36   75%          0.02    3.46   12%        0.37
+  weights of 8 @3                       1.50    3.05   58%          0.04   10.24   12%        0.39
+  measure 128, weights of 128 @3        1.17    2.01   58%          0.13    3.49   50%        0.57
+  shipped x table, geometric @3         1.10    2.41   50%          0.13    6.24   25%        0.52
+  shipped + table @3                    1.10    2.38   50%          0.08    8.42   25%        0.40
+  max of shipped, table @3              1.18    2.79   50%          0.07    7.93   25%        0.41
+  w8 x table, geometric @3              1.11    2.45   42%          0.13    5.97   25%        0.52
+  w8 + table @3                         1.15    2.65   50%          0.06    4.58   25%        0.42
+  max of w8, table @3                   1.16    2.49   50%          0.07    7.85   25%        0.42
+real_l1.json | damage / INT4's: ratio of means, worst ratio, share worse
+  @3.5                                text (12)                   tasks (8)                   all, geo mean of request ratios
+  table @3.5                            0.67    0.95    0%          1.85    5.44   62%        0.86
+  oracle @3.5                           0.48    0.82    0%          0.10    0.26    0%        0.23
+  live as shipped (weights of 128) @3.5  1.24    5.43   42%          0.99    5.16   12%        0.66
+  weights of 8 @3.5                     1.04    5.14   17%          0.59    1.49   25%        0.56
+  measure 128, weights of 128 @3.5      0.68    1.82   17%          0.76    1.73   50%        0.69
+  shipped x table, geometric @3.5       0.60    0.80    0%          1.67   15.65   50%        0.77
+  shipped + table @3.5                  0.62    0.94    0%          2.58   21.94   62%        0.88
+  max of shipped, table @3.5            0.62    0.81    0%          1.66   17.04   38%        0.76
+  w8 x table, geometric @3.5            0.57    0.79    0%          1.34    3.06   62%        0.62
+  w8 + table @3.5                       0.64    1.31    8%          2.59   21.84   75%        0.91
+  max of w8, table @3.5                 0.64    1.09    8%          2.29   16.52   62%        0.89
+  @3                                text (12)                   tasks (8)                   all, geo mean of request ratios
+  table @3                              1.75    2.49  100%         62.30  161.11  100%        5.47
+  oracle @3                             1.25    1.98   75%          0.45    2.13   25%        0.78
+  live as shipped (weights of 128) @3   2.74    7.40   92%         10.58  123.06   88%        2.86
+  weights of 8 @3                       2.35    7.00   83%          7.85   62.91   88%        2.61
+  measure 128, weights of 128 @3        1.73    3.66   83%         10.69  128.23   88%        2.68
+  shipped x table, geometric @3         1.90    6.08   83%          9.40  108.74   75%        2.06
+  shipped + table @3                    2.06    6.69   83%         12.61  160.88   75%        2.24
+  max of shipped, table @3              2.41    7.03   83%         23.43  335.07   88%        2.97
+  w8 x table, geometric @3              1.81    5.40   83%          7.60   81.04   75%        2.06
+  w8 + table @3                         1.86    6.16   83%          9.88  114.97   75%        2.23
+  max of w8, table @3                   2.16    7.21   83%         22.02  316.79   62%        2.63

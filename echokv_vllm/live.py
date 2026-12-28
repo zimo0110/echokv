@@ -10,6 +10,7 @@ A step's attention keeps a copy (``stash``) of a few query rows and their output
 
 The next build launches kernels/score.py on them, before anything else touches the cache. The builds after
 that run on without waiting; two builds later the result is on the host and enters ``ChunkPool.measured``.
+Until then the prompt's blocks are held at INT4 or better (``ChunkPool.hold``), or the measurement would come too late.
 Everything depends on the batches alone, so tensor-parallel ranks, whose results are added up, stay alike.
 """
 
@@ -65,6 +66,9 @@ class LiveScores:
         qlen, groups = np.diff(qsl), []
         chunks = np.flatnonzero((qlen > 1) & (lens > 0))
         if chunks.size:
+            table = block_rows(cm, self.bs, chunks, -(-lens[chunks] // self.bs))
+            if table is not None:  # this step's chunk is measured at the next build and read ``DELAY`` later
+                self.pool.hold(np.unique(table[np.arange(table.shape[1]) * self.bs < lens[chunks][:, None]]), DELAY + 2)
             end = qsl[chunks + 1]
             groups.append((chunks, np.linspace(np.maximum(qsl[chunks], end - PROMPT_ROWS), end - 1, PROMPT_ROWS, axis=1)))
         if self.interval and self.steps % self.interval == 0:

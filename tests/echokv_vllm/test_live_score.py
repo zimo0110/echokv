@@ -170,6 +170,44 @@ def test_a_measurement_lowers_a_block_only_so_far():
     assert (pool.level[:, [0, 1, 3]] > before[:, [0, 1, 3]]).all()
 
 
+def test_a_prompt_waits_for_its_measurement_above_int2():
+    """At 3 bits the table alone would write much of a prompt at INT2, and what it then asks for would be lost."""
+    fact, e = 5, np.full((L, 2, N), 1e-4, dtype=np.float32)
+    e[:, :, fact] = 10.0
+    tiers = {}
+    for hold in (False, True):
+        pool = make(3, n=5 * N)
+        for i in range(3):  # a full cache, measured
+            write(pool, np.arange(i * N, (i + 1) * N), N)
+            pool.measured(np.arange(i * N, (i + 1) * N), e, np.full(N, 8), pool.shared.planner.step)
+        new = np.arange(3 * N, 4 * N)
+        if hold:
+            pool.place = lambda blocks, *a, place=pool.place: (place(blocks, *a), pool.hold(blocks, 4))  # as the backend does
+        write(pool, new, N)
+        opened = pool.tag[:, new].copy()
+        assert (opened == 2).any() != hold and pool.free >= 0
+        pool.shared.planner.step += 2
+        pool.measured(new, e, np.full(N, 8), pool.shared.planner.step)
+        pool.quote()
+        write(pool, np.arange(4 * N, 5 * N), N)  # the next prompt needs memory
+        tiers[hold] = pool.tag[:, new]
+        if hold:
+            assert (tiers[hold] == 2).any()  # once measured, what nobody reads gives way
+    lost = {h: int((t[:, fact] == 2).sum()) for h, t in tiers.items()}
+    assert lost[True] <= 1 and lost[False] >= 8  # layers; the last one hardly matters
+
+
+def test_a_hold_ends_by_itself_and_gives_way_when_nothing_else_is_left():
+    pool = make(2.25, live=True, n=N)
+    pool.place = lambda *a, place=pool.place: (place(*a), pool.hold(np.arange(N), 4))
+    write(pool, np.arange(N), N)  # room for a quarter of INT4 only
+    assert (pool.tag == 2).sum() >= L * N * 3 // 4 and pool.free >= 0
+    level = pool.level[:, :1]
+    assert (pool._last_levels(level, np.array([0])) > level).all()
+    pool.shared.planner.step += 4
+    assert (pool._last_levels(level, np.array([0])) == level).all()
+
+
 def test_a_reused_block_forgets_and_ignores_late_results():
     pool = make(4)
     write(pool, np.arange(4), 4)
@@ -215,7 +253,8 @@ def scorer(bs, interval, n=16):
 
     from echokv_vllm.live import LiveScores
 
-    pool = SimpleNamespace(shared=SimpleNamespace(planner=SimpleNamespace(step=5)), got=[], requests=[])
+    pool = SimpleNamespace(shared=SimpleNamespace(planner=SimpleNamespace(step=5)), got=[], requests=[], held=[])
+    pool.hold = lambda blocks, steps: pool.held.append((blocks.tolist(), steps))
     pool.measured = lambda *a: pool.got.append(a)
     pool.relative = lambda blocks, energy, request: (pool.requests.append(request.tolist()), energy)[1]
     impl = SimpleNamespace(store=SimpleNamespace(pool=pool), scale=1.0, stash=torch.zeros(256, 4, 8), stash_out=torch.zeros(256, 4, 8))
@@ -224,8 +263,9 @@ def scorer(bs, interval, n=16):
 
 def test_pick_takes_prompt_ends_and_generating_requests():
     cm, qsl, lens, bs = probe_batch()
-    s, _ = scorer(bs, interval=2)
+    s, pool = scorer(bs, interval=2)
     rows = s.pick(cm, qsl, lens)  # step 1: prompts only
+    assert pool.held == [([1, 5, 9], 4)]  # their blocks wait for the result; those of the generating request do not
     assert rows[:8].tolist() == list(range(13, 21)) and not rows[16:].any() and len(s.probes) == 1
     p = s.probes.pop()
     assert p.prompt and p.table.tolist() == [[9, 1], [5, 0]] and p.lens.tolist() == [20, 3]

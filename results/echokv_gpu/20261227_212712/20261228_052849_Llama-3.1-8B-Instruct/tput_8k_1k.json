@@ -1,0 +1,67 @@
+{
+ "args": {
+  "model": "unsloth/Llama-3.1-8B-Instruct",
+  "dtype": "auto",
+  "tp": 1,
+  "block_size": 64,
+  "kv_cache_gib": 8.0,
+  "num_prompts": 64,
+  "input_len": 8192,
+  "output_len": 1024,
+  "enforce_eager": false,
+  "configs": [
+   "echokv-3.5bit-live"
+  ],
+  "out": "results/echokv_gpu/20261228_052849_Llama-3.1-8B-Instruct/tput_8k_1k.json",
+  "max_num_seqs": 256,
+  "child_out": null,
+  "child_config": null
+ },
+ "results": {
+  "echokv-3.5bit-live": {
+   "kv_capacity_tokens": 216704,
+   "wall_s": 60.06667809300001,
+   "output_tok_s": 1091.0541764692223,
+   "total_tok_s": 9819.487588223,
+   "avg_stored_bits": 5.080670055255455,
+   "avg_bits_now": 3.5097858197932053,
+   "tier_vector": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "squeezed_blocks": 75675,
+   "demoted_blocks": 143828,
+   "downgraded_blocks": 37076
+  }
+ }
+}

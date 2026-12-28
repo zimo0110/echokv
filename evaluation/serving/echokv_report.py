@@ -48,7 +48,7 @@ def kernels(out: str) -> None:
 
 def throughput(out: str) -> None:
     rows = []
-    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_pressure"):
+    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_32k_256", "tput_pressure"):
         d = load(out, name)
         if not d:
             continue

@@ -25,6 +25,7 @@
 #   short     256 x (1K in, 256 out): the case EchoKV lost (0.90x)                     ~7 min
 #   out1k     256 x (1K in, 1K out): decode-heavy                                      ~5 min
 #   out8k     64 x (8K in, 1K out)                                                     ~7 min
+#   out32k    32 x (32K in, 256 out), not in the default steps; set KV_GIB=16 or more       ~2 min per config
 #   latency   serving 8K in / 256 out, 16 and 32 users                                ~10 min
 #   cap7      the same at 16 users, EchoKV held to stock's 7 running requests          ~4 min
 #   prefix    prompts sharing 8K prefixes, prefix caching on, 8 users: a set only
@@ -34,7 +35,7 @@
 #   tasks     GSM8K with 4K-token prompts, 8K retrieval and drift from stock on real text,
 #             all with a full cache (TASKS: configs, TASK_ARGS: sizes)                        ~5 min per config
 #
-# CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k and
+# CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k, out32k and
 # latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
 #
 # Every comparison runs stock in the same session with the same KV memory
@@ -163,6 +164,8 @@ tput() {  # tput <name> <prompts> <in> <out> <configs...>
 want short && tput tput_1k_256 256 1024 256 stock echokv-int4 echokv-live-mem4
 want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
+
+want out32k && tput tput_32k_256 32 32768 256 "${CONFIGS[@]}"
 
 want pressure && tput tput_pressure 256 1024 1024 "${PRESSURE[@]}"
 

@@ -30,11 +30,14 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261227_170545/` | 1x H100 80GB HBM3 | setup out1k; where that 4% goes. `echokv-3.5bit-diag` = everything measured, but tiers chosen by the table (a local edit, not committed) | measuring generated tokens: ~3%; scattered tiers: ~1% |
 | `20261227_170557/` | 1x H100 80GB HBM3 | setup tasks; prompts only against all queries | same quality, so prompts only became the default |
 | `20261227_172318/` | 1x H100 80GB HBM3 | setup check tasks, commit `e2d2b01` | quality before per-request scaling (GSM8K and INT4 still current); 197 unit and 10 real-vLLM tests passed |
-| `20261227_172324/` | 1x H100 80GB HBM3 | setup out1k out8k, commit `e2d2b01` | **current speed numbers** |
+| `20261227_172324/` | 1x H100 80GB HBM3 | setup out1k out8k, commit `e2d2b01` | speed before per-request scaling; stock, INT4 and table still current |
 | `20261227_180627/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks out1k out8k; table and live scores, commit `2d3f7a4` | all ran; live scores worse than the table: led to per-request scaling |
-| `20261227_185012/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks, commit `4784ffc` + an uncommitted change to the calibration script | per-request scaling; **current Qwen quality numbers** |
-| `20261227_190411/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup tasks, commit `efda97e` | per-request scaling; **current Llama live quality numbers** |
+| `20261227_185012/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks, commit `4784ffc` + an uncommitted change to the calibration script | per-request scaling; superseded |
+| `20261227_190411/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup tasks, commit `efda97e` | per-request scaling; superseded |
 | `20261227_195946/` | 2x 1x H100 80GB HBM3, a folder per model | setup out1k out8k tasks at 3.5 bits; tables calibrated with 8 queries, leaning on the table (`*_q8_budget_calibration.npz`, since reverted) | Llama: all ran. Qwen: time limit during the table; stock and live saved, KL computed afterwards |
+| `20261227_212712/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup out1k out8k tasks, commit `5539ec4` (floor) | all passed; **current Llama numbers** |
+| `20261227_212705/` | 1x H100 80GB HBM3 | Qwen3-8B: the same, and the table's quality | all passed; **current Qwen numbers** |
+| `20261227_214134/` | 1x H100 80GB HBM3 | Llama-3.1-8B, 32K prompts, 16 GiB of KV: setup out32k tasks, commit `6f28a2f` | all passed; first 32K run of the plugin on an H100 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

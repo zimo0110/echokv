@@ -30,27 +30,29 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Best setting now: 3.5 bits, table or live scores (2026-12-27, one H100, 8 GiB KV)
+### Best setting now: live scores at 3.5 bits (2026-12-27, one H100)
 
-`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto`, plus `ECHOKV_LIVE=1` for live scores: what the prompt's last 8 queries read decides which of
-a request's blocks matter (`live.py`, `kernels/score.py`); the table sets the level (`ChunkPool.relative`). Tables are shipped for
-Llama-3.1-8B-Instruct and Qwen3-8B; another model needs one command (`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model").
+`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. The table sets how much a request's blocks are worth; what its prompt's last 8
+queries read decides which of them matter (`live.py`, `kernels/score.py`, `ChunkPool.relative`), down to half the table's score at
+most (`pool.FLOOR`). Tables are shipped for Llama-3.1-8B-Instruct and Qwen3-8B; another model needs one command
+(`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model").
 
 | | Llama-3.1-8B: INT4 | table | live | Qwen3-8B: INT4 | table | live |
 |---|---:|---:|---:|---:|---:|---:|
-| throughput, 1K in / 1K out, vs stock | 1.54x | 1.74x | 1.71x * | 1.52x | - | 1.55x * |
-| throughput, 8K in / 1K out, vs stock | 1.78x | 1.76x | 1.74x * | 1.69x | - | 1.88x * |
-| damage to predictions, KL x 1000 (full cache) | 2.43 | 1.44 | 1.37 | 3.11 | 2.20 | 2.27 |
+| KV tokens in the same memory, vs stock | 2.98x | 3.31x | 3.31x | 2.95x | 3.28x | 3.28x |
+| throughput, 1K in / 1K out, vs stock | 1.54x | 1.74x | 1.76x | 1.52x | - | 1.55x |
+| throughput, 8K in / 1K out, vs stock | 1.78x | 1.76x | 1.77x | 1.69x | - | 1.90x |
+| damage to predictions, KL x 1000 (full cache) | 2.43 | 1.40 | 1.20 | 3.11 | 2.16 | 2.22 |
 | retrieval, 8K prompts (full cache) | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 |
 
-\* measured before per-request scaling (commit `4784ffc`); a later variant reached 1.73x / 1.76x and 1.57x / 1.92x. One run per number. Details: RESULTS.md.
+One run per number, some from different sessions; details, 32K prompts (1.22x, INT4 1.24x) and intervals: RESULTS.md.
 
-- Less damage than INT4: 1.8x (Llama) and 1.4x (Qwen).
-- **Live scores win on facts asked about the prompt** (Llama: 4x less damage than the table), tie on plain text with a worse tail. The floor
-  (`pool.FLOOR`: a measurement lowers a block to half the table's score at most) removes the tail on small models. **It has not run on an
-  H100 yet: do that first** (tasks on both models, then speed). 3 bits is no better than INT4.
-- **Do not trust predictions from gradients alone** (`budget.py`, `pool` replays): they missed a flaw that made live scores worse than
-  the table on Qwen. Quality claims need `evaluation/serving/echokv_task_quality.py` on a GPU.
+- **Be careful with claims:** less damage and 11% more room than INT4 hold on both models. Better answers than INT4 are not shown, and live
+  scores beat the table on Llama at 8K only. 3 bits is no better than INT4.
+- **Do not trust predictions from gradients alone** (`budget.py`, pool replays): they missed a flaw that made live scores worse than
+  the table on Qwen. Real output KL on small models (`results/live_score_sim/real4.py`) did find it. Quality claims need
+  `evaluation/serving/echokv_task_quality.py` on a GPU.
+- Next: time per token under load, more models, one switch with a fallback to INT4 for uncalibrated models, a safe 3 bits.
 
 ### The fixed table alone (2026-12-27)
 

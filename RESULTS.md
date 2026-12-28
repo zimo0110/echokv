@@ -48,28 +48,48 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
-## Live scores against the table: text and facts (2026-12-27)
+## Current numbers: 3.5 bits with live scores, two models, up to 32K prompts (2026-12-27)
 
-3.5 bits, one H100, 8 GiB of KV, 32 WikiText passages and 96 fact lookups at 8K tokens, full cache, one run per number. KL to stock x 1000
-on the answer; all versions get 96 of 96 facts right on both models.
+`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. One H100, 8 GiB of KV (16 GiB at 32K), same memory for every column, one run
+per number. Damage is KL to stock x 1000 with a full cache: "text" on the 128 tokens after 32 WikiText passages of 8K (8 passages at
+32K), "facts" on the answers of 96 lookups (32 at 32K). Raw files: `20261227_212712/` (Llama), `20261227_212705/` (Qwen), `20261227_214134/` (32K).
 
-| | INT4 | table | live, per request | live, cautious | **live, per request + floor (now)** |
-|---|---:|---:|---:|---:|---:|
-| Llama-3.1-8B, text: mean / worst | 2.43 / 3.6 | 1.40 / 2.8 | 1.37 / 5.4 | 1.29 / 3.0 | not run |
-| Llama-3.1-8B, facts | 0.040 | 0.119 | **0.029** | 0.116 | not run |
-| Qwen3-8B, text: mean / worst | 3.11 / 7.0 | 2.20 / 6.4 | 2.27 / 9.7 | 2.19 / 5.6 | not run |
-| Qwen3-8B, facts | 0.043 | 0.042 | **0.005** | 0.046 | not run |
-| Llama-3.1-8B, tok/s, 1K/1K and 8K/1K | 5,319; 1,101 | 5,997; 1,084 | - | 5,976; 1,086 | not run |
-| Qwen3-8B, tok/s, 1K/1K and 8K/1K | 4,837; 891 | - | - | 5,006; 1,016 | not run |
+| | stock | INT4 | table | **live** |
+|---|---:|---:|---:|---:|
+| **Llama-3.1-8B:** KV tokens in the same memory | 1x | 2.98x | 3.31x | **3.31x** |
+| 256 x (1K in, 1K out) | 3,450 tok/s | 1.54x * | 1.74x * | **1.76x** |
+| 64 x (8K in, 1K out) | 617 tok/s | **1.78x** * | 1.76x * | 1.77x |
+| text: mean / worst | 0 | 2.43 / 3.6 * | 1.40 / 2.8 * | **1.20 / 2.6** |
+| facts; right answers | 0; 96/96 | **0.040**; 96/96 * | 0.119; 96/96 * | 0.044; 96/96 |
+| **Llama-3.1-8B at 32K:** KV tokens in the same memory | 1x | 3.08x | 3.42x | **3.42x** |
+| 32 x (32K in, 256 out) | 121 tok/s | **1.24x** | - | 1.22x |
+| text: mean / worst | 0 | 2.86 / 3.5 | 1.79 / 4.6 | **1.75** / 4.9 |
+| facts; right answers | 0; 32/32 | 0.32; 32/32 | 0.34; 32/32 | **0.27**; 32/32 |
+| **Qwen3-8B:** KV tokens in the same memory | 1x | 2.95x | 3.28x | **3.28x** |
+| 256 x (1K in, 1K out) | 3,187 tok/s | 1.52x * | - | **1.55x** |
+| 64 x (8K in, 1K out) | 529 tok/s | 1.69x * | - | **1.90x** |
+| text: mean / worst | 0 | 3.11 / 7.0 * | **2.16** / 5.7 | 2.22 / **5.3** |
+| facts; right answers | 0; 96/96 | 0.043; 96/96 * | 0.006; 96/96 | **0.005**; 96/96 |
 
-- **Live scores help where the prompt asks about its own text** (facts), hardly on plain continuation, which the drift test measures.
-- **Cautious** (calibrated with the 8 queries the server measures instead of 128, and leaning a quarter on the table): better worst
-  passages, and 1.09x less damage than the table on Llama's text [1.05, 1.13], but the gain on facts is gone (4x more damage than before
-  on Llama [2.5, 6]). On Qwen text it equals the table.
-- **Now: a floor.** Live scores may raise a block freely, but lower it to half the table's score at most (`pool.FLOOR`). On two small models
-  with fresh prompts this kept the gain on facts and did as well on text as the cautious version (below). **Not yet run on an H100.**
-- Qwen's facts differ mostly through one lookup, so its interval is wide (table / per request: 8.2 [1.5, 23.6]).
-- Speed was measured without stock and INT4 in the same run; those numbers are from `20261227_172324/` and `20261227_180627/`.
+\* and stock's speed: from earlier runs of the same test (`20261227_172324/`, `20261227_172318/`, `20261227_195946/`, `20261227_180627/`).
+
+- **Against INT4:** 11% more tokens in the same memory and less damage on text: 2.0x [1.8, 2.3] (Llama), 1.4x [1.2, 1.6] (Qwen), 1.6x
+  [1.2, 2.4] (Llama at 32K, 8 passages, one of them worse than INT4). Speed: clearly faster in two of five tests, equal in three.
+- **Against the table:** 1.16x [1.07, 1.27] less damage on Llama's text and 2.7x [1.8, 3.9] on its facts at 8K. No difference on Qwen or
+  at 32K.
+- **Answers:** no version, INT4 included, got a fact wrong. The gain is in how close the output stays to the full-precision model;
+  no test here shows better answers than INT4's.
+- **Qwen's facts are noise:** one lookup decides the mean, and it went either way in two runs of the same table (0.042, 0.006).
+- Not measured: time per token under load with live scores, other models, 70B, repeated runs.
+
+**How live scores got here** (3.5 bits, H100, text mean / worst; facts):
+
+| | first version | compared within a request | cautious: leaning on the table | **with a floor (now)** |
+|---|---:|---:|---:|---:|
+| Llama-3.1-8B | 1.17 / 3.1; 0.021 | 1.37 / 5.4; 0.029 | 1.29 / 3.0; 0.116 | **1.20 / 2.6; 0.044** |
+| Qwen3-8B | 3.89 / 19.3; 0.038 | 2.27 / 9.7; 0.005 | 2.19 / 5.6; 0.046 | **2.22 / 5.3; 0.005** |
+
+The floor: live scores may raise a block freely, but lower it to half the table's score at most (`pool.FLOOR`). It was chosen on two small models:
 
 Real output KL at 3.5 bits relative to INT4 (HF, simulated quantization, 4K prompts, 20 texts and 16 facts per model, never used
 before; `results/live_score_sim/real4.txt`): mean / worst.

@@ -13,4 +13,4 @@ for part in ("drift","retrieval"):
     if sys.argv[1] != "-":
         cmp("Llama-3.1-8B",{"INT4":("20261227_172318/*","echokv-int4"),"table":("20261227_195946/*Llama*","echokv-3.5bit"),"per request":("20261227_190411/*","echokv-3.5bit-live"),"cautious":("20261227_195946/*Llama*","echokv-3.5bit-live"),"floor (now)":(sys.argv[1],"echokv-3.5bit-live")},part)
     if len(sys.argv)>2:
-        cmp("Qwen3-8B",{"INT4":("20261227_180627/*","echokv-int4"),"table":("20261227_180627/*","echokv-3.5bit-qwen3"),"per request":("20261227_185012/*","echokv-3.5bit-live-qwen3"),"cautious":("20261227_195946/*Qwen*","echokv-3.5bit-live-qwen3"),"floor (now)":(sys.argv[2],"echokv-3.5bit-live-qwen3")},part)
+        cmp("Qwen3-8B",{"INT4":("20261227_180627/*","echokv-int4"),"table":(sys.argv[2],"echokv-3.5bit-qwen3"),"table, old":("20261227_180627/*","echokv-3.5bit-qwen3"),"per request":("20261227_185012/*","echokv-3.5bit-live-qwen3"),"cautious":("20261227_195946/*Qwen*","echokv-3.5bit-live-qwen3"),"floor (now)":(sys.argv[2],"echokv-3.5bit-live-qwen3")},part)

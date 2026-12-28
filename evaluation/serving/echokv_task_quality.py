@@ -211,6 +211,11 @@ def report(results: dict) -> str:
     return "\n".join(out)
 
 
+def save(args, results: dict) -> None:
+    with open(args.out, "w") as f:
+        json.dump({"args": vars(args), "results": results}, f)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default="unsloth/Llama-3.1-8B-Instruct")
@@ -247,10 +252,10 @@ def main() -> None:
         with open(tmp) as f:
             results[name] = json.load(f)
         os.remove(tmp)
+        save(args, results)  # a run that hits its time limit keeps what it has
     if "error" not in results.get("stock", {"error": 1}):
         add_drift(results)
-    with open(args.out, "w") as f:
-        json.dump({"args": vars(args), "results": results}, f)
+    save(args, results)
     print("\n" + report(results))
     if any("error" in r for r in results.values()):
         sys.exit(1)

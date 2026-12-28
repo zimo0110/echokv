@@ -30,24 +30,25 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Best setting now: live scores at 3.5 bits (2026-12-27, one H100, Llama-3.1-8B, 8 GiB KV)
+### Best setting now: 3.5 bits, table or live scores (2026-12-27, one H100, 8 GiB KV)
 
-`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=llama-3.1-8b-instruct ECHOKV_LIVE=1`. The score table, corrected for every block by what the
-prompt's last 8 queries read (`live.py`, `kernels/score.py`). Raw files: `results/echokv_gpu/20261227_172324/` (speed),
-`20261227_172318/` (tests, quality), `20261227_162715/` (fixed table, 2.5 bits).
+`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto`, plus `ECHOKV_LIVE=1` for live scores: what the prompt's last 8 queries read decides which of
+a request's blocks matter (`live.py`, `kernels/score.py`); the table sets the level (`ChunkPool.relative`). Tables are shipped for
+Llama-3.1-8B-Instruct and Qwen3-8B; another model needs one command (`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model").
 
-| | stock | INT4 | 3.5 bits, table | **3.5 bits, live** | 3 bits, live |
-|---|---:|---:|---:|---:|---:|
-| throughput, 1K in / 1K out | 3,450 tok/s | 1.54x | 1.74x | **1.71x** | 1.70x |
-| throughput, 8K in / 1K out | 617 tok/s | **1.78x** | 1.76x | 1.74x | 1.74x |
-| damage to predictions, KL x 1000 (full cache) | 0 | 2.43 | 1.44 | **1.17** | 1.75 |
-| retrieval, 8K prompts (full cache) | 96/96 | 96/96 | 96/96 | 96/96 | 95/96 |
-| GSM8K, 512 questions (full cache) | 77.3% | 76.4% | - | 76.0% | 77.0% |
+| | Llama-3.1-8B: INT4 | table | live | Qwen3-8B: INT4 | table | live |
+|---|---:|---:|---:|---:|---:|---:|
+| throughput, 1K in / 1K out, vs stock | 1.54x | 1.74x | 1.71x * | 1.52x | - | 1.55x * |
+| throughput, 8K in / 1K out, vs stock | 1.78x | 1.76x | 1.74x * | 1.69x | - | 1.88x * |
+| damage to predictions, KL x 1000 (full cache) | 2.43 | 1.44 | 1.37 | 3.11 | 2.20 | 2.27 |
+| retrieval, 8K prompts (full cache) | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 |
 
-- 2.1x less damage than INT4 (90% interval 1.8-2.5), 11% faster on short prompts, 3% slower on 8K prompts.
-- **Open:** at 3 bits the same lookup prompt (request 19 of the retrieval test) fails in every live run, not with the table.
-  Neither a split answer nor a prompt read in two chunks explains it.
-- Needs a calibrated table, so it works for Llama-3.1-8B-Instruct only. GSM8K differences are not significant.
+\* measured before per-request scaling (commit `4784ffc`), not repeated since. One run per number. Details: RESULTS.md.
+
+- Less damage than INT4: 1.8x (Llama) and 1.4x (Qwen).
+- **Open: live scores only tie with the table.** Better on most passages, worse on a few. 3 bits is no better than INT4.
+- **Do not trust predictions from gradients alone** (`budget.py`, `pool` replays): they missed a flaw that made live scores worse than
+  the table on Qwen. Quality claims need `evaluation/serving/echokv_task_quality.py` on a GPU.
 
 ### The fixed table alone (2026-12-27)
 

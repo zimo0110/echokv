@@ -74,7 +74,25 @@ files: `20261227_180627/` (speed, quality before the fix), `20261227_185012/` (q
   requests one by one. The replay of the whole test (`results/live_score_sim/replay.py`) shows the flaw, but still favours live scores
   over the table, which the H100 does not confirm.
 
+## Llama-3.1-8B again, with the fix: live scores tie with the table (2026-12-27)
+
+The same quality test as below, commit `efda97e`, raw files `20261227_190411/`. Speed was not measured again.
+
+| KL to stock x 1000, full cache | INT4 | table | live, before | **live, fixed** |
+|---|---:|---:|---:|---:|
+| 3.5 bits | 2.43 ± 0.09 | 1.44 ± 0.09 | 1.17 ± 0.12 | **1.37 ± 0.16** |
+| 3 bits | 2.43 ± 0.09 | 2.69 ± 0.20 | 1.75 ± 0.20 | 2.30 ± 0.32 |
+
+- **3.5 bits does 1.8x less damage than INT4** [1.5, 2.1], worse on 2 of 32 passages. Against the table: 1.05 [0.9, 1.2], a tie.
+- **On this model the fix costs some quality on average:** 1.37 against 1.17, 1.2x [1.05, 1.3]. Why is not known.
+- **The lookup that failed at 3 bits in every earlier live run is now right:** retrieval is 96/96 at 3.5 and at 3 bits.
+- We keep the fix: on Qwen3-8B live scores were on average no better than INT4 without it.
+- **So on both models, at 3.5 bits, live scores now equal the table in quality and both beat INT4.** Making live scores beat the table on
+  every model is the open problem: they are better on most passages and worse on a few.
+
 ## Live scores in the plugin: precision follows what requests read (2026-12-27)
+
+**Measured before the fix described above.** Current quality numbers are in the section above.
 
 `ECHOKV_LIVE=1` on top of the score table. When a prompt has been read, its last 8 queries are used to measure how much
 quantizing each block would change their output; that corrects the table block by block. Llama-3.1-8B, one Modal H100,

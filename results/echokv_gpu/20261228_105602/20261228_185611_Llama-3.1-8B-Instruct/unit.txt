@@ -1,0 +1,13 @@
+==> results/echokv_gpu/20261228_185611_Llama-3.1-8B-Instruct/unit_decode.txt <==
+.........................                                                [100%]
+25 passed in 49.24s
+
+==> results/echokv_gpu/20261228_185611_Llama-3.1-8B-Instruct/unit_prefill_write.txt <==
+...........................                                              [100%]
+27 passed in 17.73s
+
+==> results/echokv_gpu/20261228_185611_Llama-3.1-8B-Instruct/unit_rest.txt <==
+........................................................................ [ 40%]
+...................ssssss............................................... [ 80%]
+.........................ssssssssss                                      [100%]
+163 passed, 16 skipped in 52.66s

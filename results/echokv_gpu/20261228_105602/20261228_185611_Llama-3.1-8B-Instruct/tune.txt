@@ -1,0 +1,36 @@
+FAILED: test_checks_change_nothing_for_clients
+.                                                                        [100%]
+1 passed in 101.27s (0:01:41)
+.                                                                        [100%]
+1 passed in 78.99s (0:01:18)
+.                                                                        [100%]
+1 passed in 41.46s
+.                                                                        [100%]
+1 passed in 105.91s (0:01:45)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1682.13it/s]
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.71it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.71it/s]
+
+2026-12-28 19:01:11,235 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-28 19:01:11,798 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Rendering prompts:   0%|          | 0/12 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 12/12 [00:00<00:00, 3015.86it/s]
+Processed prompts:   0%|          | 0/12 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   8%|▊         | 1/12 [00:00<00:05,  2.10it/s, est. speed input: 814.58 toks/s, output: 2.10 toks/s]Processed prompts:  67%|██████▋   | 8/12 [00:00<00:00, 14.57it/s, est. speed input: 4622.44 toks/s, output: 49.14 toks/s]Processed prompts:  92%|█████████▏| 11/12 [00:00<00:00, 13.79it/s, est. speed input: 4691.41 toks/s, output: 54.96 toks/s]Processed prompts: 100%|██████████| 12/12 [00:01<00:00, 13.79it/s, est. speed input: 4641.50 toks/s, output: 81.74 toks/s]Processed prompts: 100%|██████████| 12/12 [00:01<00:00, 11.96it/s, est. speed input: 4641.50 toks/s, output: 81.74 toks/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1562.58it/s]
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.72it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.72it/s]
+
+2026-12-28 19:01:39,241 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-28 19:01:39,582 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Rendering prompts:   0%|          | 0/12 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 12/12 [00:00<00:00, 4834.00it/s]
+Processed prompts:   0%|          | 0/12 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   8%|▊         | 1/12 [00:00<00:04,  2.48it/s, est. speed input: 960.57 toks/s, output: 2.48 toks/s]Processed prompts:  33%|███▎      | 4/12 [00:00<00:00,  9.60it/s, est. speed input: 3064.86 toks/s, output: 19.75 toks/s]Processed prompts:  67%|██████▋   | 8/12 [00:00<00:00, 14.40it/s, est. speed input: 4470.44 toks/s, output: 34.56 toks/s]Processed prompts:  83%|████████▎ | 10/12 [00:00<00:00, 15.08it/s, est. speed input: 4775.01 toks/s, output: 48.00 toks/s]Processed prompts: 100%|██████████| 12/12 [00:01<00:00, 11.85it/s, est. speed input: 4371.90 toks/s, output: 77.00 toks/s]Processed prompts: 100%|██████████| 12/12 [00:01<00:00, 11.85it/s, est. speed input: 4371.90 toks/s, output: 77.00 toks/s]Processed prompts: 100%|██████████| 12/12 [00:01<00:00, 11.27it/s, est. speed input: 4371.90 toks/s, output: 77.00 toks/s]
+------------------------------ Captured log call -------------------------------
+WARNING  huggingface_hub.utils._http:_http.py:1043 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_self_tuning.py::test_checks_change_nothing_for_clients
+1 failed in 104.23s (0:01:44)
+.                                                                        [100%]
+1 passed in 104.01s (0:01:44)

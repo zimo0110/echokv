@@ -43,6 +43,7 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261227_232207/` | 2x 1x H100 80GB HBM3, a folder per model | Mistral-7B v0.3 and Qwen2.5-7B: setup out1k out8k tasks at 3.5 bits, commit `889a6c6` (their score tables) | all ran; Mistral lost one fact stock and INT4 get right |
 | `20261228_011626/` | 1x H100 80GB HBM3 | Mistral-7B v0.3: setup check out8k tasks; 3.5 and 3 bits live with the lost-fact fix, commit `e56d5cb` | all passed, 201 unit and 10 real-vLLM tests; lookup 41 right again; cost $1.73 |
 | `20261228_011708/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks, the same code | all ran; needle 12 right again at 3 bits; cost $1.08 |
+| `20261228_105602/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup check out1k tasks (live checks, changing the bits), commit `86d3ada` | **stopped after the tests, no benchmarks**: 215 unit, 10 real-vLLM and 5 of 6 `tune_*` tests passed; `tune_check_hidden` failed (one answer of 12 differs by one token); cost about $0.40 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

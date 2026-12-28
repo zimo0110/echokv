@@ -17,12 +17,12 @@ from pathlib import Path
 
 import numpy as np
 
+from echokv_vllm.pool import FLOOR
+
 from .contract import blend, distance_map, fit_blend, fit_budget, g, map_at
 
 TASKS = ("needle", "lookup")
 SAFE_BITS = (3.5, 3.75, 4.0)  # budgets a calibration may recommend: 8 texts are too few to vouch for less
-QUERIES = 8  # last queries of a prompt that measure its blocks, as in the plugin (live.PROMPT_ROWS)
-TRUST = 0.75  # in the live score; the rest leans on the table. Blocks that nothing has read yet may be read later
 TABLES = Path(__file__).resolve().parents[2] / "echokv_vllm" / "score_tables"
 
 
@@ -30,19 +30,18 @@ def fit(C, E):
     """(gain, distance map, blend weights) from true and measured block scores [text, layer, K/V, block]."""
     gain = np.exp(np.log(C.sum(3) / E.sum(3)).mean(0))
     held_out = np.stack([map_at(distance_map(np.delete(C, i, 0)), C.shape[-1]) for i in range(len(C))])
-    w = fit_blend(C, gain[..., None] * E, held_out)
-    return gain, distance_map(C), TRUST * w + (1 - TRUST) * np.array([0.0, 1.0, 0.0])
+    return gain, distance_map(C), fit_blend(C, gain[..., None] * E, held_out)
 
 
 def held_out_damage(C, E, budgets):
     """Predicted damage relative to INT4, [budget, text]: each text is scored by a calibration that never saw
-    it, and all of them share one cache, each at the level of the table as in the plugin (ChunkPool.relative)."""
+    it, and all of them share one cache, each at the level of the table and with its floor, as in the plugin (ChunkPool)."""
     scores = []
     for i in range(len(C)):
         gain, dmap, w = fit(np.delete(C, i, 0), np.delete(E, i, 0))
         static = map_at(dmap, C.shape[-1])
-        live = blend(w, static, gain[..., None] * E[i]).sum(1)
-        scores.append(live * np.exp(np.median(np.log(static.sum(1)) - np.log(live))))
+        live, table = blend(w, static, gain[..., None] * E[i]).sum(1), static.sum(1)
+        scores.append(np.maximum(live * np.exp(np.median(np.log(table) - np.log(live))), FLOOR * table))
     c = C.sum(2)
     return np.stack([(c * g(fit_budget(np.stack(scores), b))).sum((1, 2)) for b in budgets]) / (c * g(4)).sum((1, 2))
 
@@ -111,7 +110,6 @@ def policies(scores, budgets, L, B, rng):
 def measure(a):
     from . import model as M
 
-    M.QUERIES = QUERIES
     model, tok = M.load(a.model)
     calibration = Path(f"{a.out}_budget_calibration.npz")
     gain, dmap, w = calibrate(M, model, tok, a, calibration)

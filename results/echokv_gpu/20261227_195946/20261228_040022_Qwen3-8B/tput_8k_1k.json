@@ -1,0 +1,71 @@
+{
+ "args": {
+  "model": "Qwen/Qwen3-8B",
+  "dtype": "auto",
+  "tp": 1,
+  "block_size": 64,
+  "kv_cache_gib": 8.0,
+  "num_prompts": 64,
+  "input_len": 8192,
+  "output_len": 1024,
+  "enforce_eager": false,
+  "configs": [
+   "echokv-3.5bit-live-qwen3"
+  ],
+  "out": "results/echokv_gpu/20261228_040022_Qwen3-8B/tput_8k_1k.json",
+  "max_num_seqs": 256,
+  "child_out": null,
+  "child_config": null
+ },
+ "results": {
+  "echokv-3.5bit-live-qwen3": {
+   "kv_capacity_tokens": 190912,
+   "wall_s": 64.52329375699998,
+   "output_tok_s": 1015.695203763372,
+   "total_tok_s": 9141.256833870348,
+   "avg_stored_bits": 5.028175218465701,
+   "avg_bits_now": 3.512202846709889,
+   "tier_vector": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+   ],
+   "squeezed_blocks": 86086,
+   "demoted_blocks": 173910,
+   "downgraded_blocks": 39575
+  }
+ }
+}

@@ -28,3 +28,10 @@ Why live scores failed on Qwen3-8B on the H100 (`20261227_180627/`):
 - `replay.py` -> `replay.txt`: the H100 quality test replayed in the real `ChunkPool` (22 requests at a time, fillers that measure 1x, 6x or 50x
   higher), before and after the fix. `replay_first.txt`, `replay_levels.txt`: the variants tried on the way (their scripts are not kept).
 - `compare_qwen_runs.py`: passage by passage, before and after, on the H100.
+
+Real damage instead of predicted, on Qwen2.5-0.5B and Llama-3.2-1B (`real_report.py` prints it):
+
+- `real.py`, `real2.py`, `real3.py`, `real4.py` -> `.txt`: ways to combine table and live score, each on new prompts from `real2.py`'s choice on.
+  They reproduce the H100's bad tail on text. `real4.py` compares floors; `replay_floor.txt` is the busy server with the floor.
+  `real2.py` and `real3.py` import settings (`TRUST`) that `budget.py` had at commit `8858834`.
+- `compare_final.py`: H100 runs, passage by passage.

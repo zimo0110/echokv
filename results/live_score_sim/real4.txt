@@ -1,0 +1,24 @@
+real4_q05.json | damage / INT4's: ratio of means, worst ratio, share worse
+  @3.5                                text (20)                   tasks (16)                  all, geo mean of request ratios
+  table | INT2 x1 @3.5                  0.35    0.74    0%          0.38    3.65   31%        0.33
+  oracle | INT2 x1 @3.5                 0.20    0.59    0%          1.57  311.37   12%        0.13
+  previous | INT2 x1 @3.5               0.81    2.94   35%          0.01    0.61    0%        0.15
+  w8 | INT2 x1 @3.5                     0.38    1.02    5%          0.02    0.22    0%        0.11
+  new (leans on table) | INT2 x1 @3.5   0.35    0.69    0%          0.02    0.27    0%        0.11
+  previous, at least table/1 | INT2 x1 @3.5  0.37    0.71    0%          0.01    0.53    0%        0.11
+  previous, at least table/2 | INT2 x1 @3.5  0.36    0.92    0%          0.01    0.52    0%        0.11
+  previous, at least table/4 | INT2 x1 @3.5  0.36    1.23    5%          0.01    0.60    0%        0.11
+  w8, at least table/2 | INT2 x1 @3.5   0.35    0.76    0%          0.02    0.30    0%        0.11
+  max of previous and new | INT2 x1 @3.5  0.37    0.89    0%          0.01    0.15    0%        0.10
+real4_l1.json | damage / INT4's: ratio of means, worst ratio, share worse
+  @3.5                                text (20)                   tasks (16)                  all, geo mean of request ratios
+  table | INT2 x1 @3.5                  0.58    1.02    5%          1.43    3.14   50%        0.70
+  oracle | INT2 x1 @3.5                 0.46    0.92    0%          0.10    1.22    6%        0.21
+  previous | INT2 x1 @3.5               0.78    2.40   15%          0.07    0.43    0%        0.29
+  w8 | INT2 x1 @3.5                     0.60    1.71   10%          0.13    1.19    6%        0.34
+  new (leans on table) | INT2 x1 @3.5   0.56    1.32   10%          0.57    0.99    0%        0.39
+  previous, at least table/1 | INT2 x1 @3.5  0.60    1.69   10%          0.09    0.64    0%        0.31
+  previous, at least table/2 | INT2 x1 @3.5  0.58    1.50   10%          0.06    0.50    0%        0.27
+  previous, at least table/4 | INT2 x1 @3.5  0.59    1.83   10%          0.06    0.61    0%        0.26
+  w8, at least table/2 | INT2 x1 @3.5   0.58    1.50   10%          0.12    1.04    6%        0.33
+  max of previous and new | INT2 x1 @3.5  0.60    1.68   10%          0.06    0.52    0%        0.27

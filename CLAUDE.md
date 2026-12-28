@@ -43,10 +43,12 @@ Llama-3.1-8B-Instruct and Qwen3-8B; another model needs one command (`docs/ECHOK
 | damage to predictions, KL x 1000 (full cache) | 2.43 | 1.44 | 1.37 | 3.11 | 2.20 | 2.27 |
 | retrieval, 8K prompts (full cache) | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 | 96/96 |
 
-\* measured before per-request scaling (commit `4784ffc`), not repeated since. One run per number. Details: RESULTS.md.
+\* measured before per-request scaling (commit `4784ffc`); a later variant reached 1.73x / 1.76x and 1.57x / 1.92x. One run per number. Details: RESULTS.md.
 
 - Less damage than INT4: 1.8x (Llama) and 1.4x (Qwen).
-- **Open: live scores only tie with the table.** Better on most passages, worse on a few. 3 bits is no better than INT4.
+- **Live scores win on facts asked about the prompt** (Llama: 4x less damage than the table), tie on plain text with a worse tail. The floor
+  (`pool.FLOOR`: a measurement lowers a block to half the table's score at most) removes the tail on small models. **It has not run on an
+  H100 yet: do that first** (tasks on both models, then speed). 3 bits is no better than INT4.
 - **Do not trust predictions from gradients alone** (`budget.py`, `pool` replays): they missed a flaw that made live scores worse than
   the table on Qwen. Quality claims need `evaluation/serving/echokv_task_quality.py` on a GPU.
 

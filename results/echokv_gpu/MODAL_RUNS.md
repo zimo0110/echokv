@@ -34,6 +34,7 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261227_180627/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks out1k out8k; table and live scores, commit `2d3f7a4` | all ran; live scores worse than the table: led to per-request scaling |
 | `20261227_185012/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks, commit `4784ffc` + an uncommitted change to the calibration script | per-request scaling; **current Qwen quality numbers** |
 | `20261227_190411/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup tasks, commit `efda97e` | per-request scaling; **current Llama live quality numbers** |
+| `20261227_195946/` | 2x 1x H100 80GB HBM3, a folder per model | setup out1k out8k tasks at 3.5 bits; tables calibrated with 8 queries, leaning on the table (`*_q8_budget_calibration.npz`, since reverted) | Llama: all ran. Qwen: time limit during the table; stock and live saved, KL computed afterwards |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

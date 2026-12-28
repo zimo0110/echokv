@@ -56,6 +56,8 @@ How it stays safe on models nobody has tried:
 - **The table says how much a request's blocks are worth on the whole, the live score which of them matter.** Each request's live
   scores are scaled so that its typical block scores what the table says. Without that, requests with loud queries took the memory
   of quiet ones, and on Qwen3-8B live scores did worse than the table alone.
+- **A measurement can raise a block without limit but lower it only to half the table's score.** It says what the prompt's last queries
+  read; the answer may still need something else.
 - **The calibration checks itself.** Every sample text is scored by a calibration that never saw it. The table's `safe_bits` is the
   lowest of 3.5, 3.75 and 4 bits from which on no text did worse than INT4; if there is none it says so: use plain INT4.
   The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.

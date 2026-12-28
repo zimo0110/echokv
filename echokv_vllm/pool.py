@@ -17,7 +17,8 @@ the request's end. The backend tells the pool where blocks sit (``place``, ``ref
 it also reports what the requests' own queries say about each block (``measured``), which then replaces
 its score. That says which blocks of a request matter, not which request does: ``relative`` first scales every
 request so that its typical block scores what the table says. Otherwise a block would change value just by being
-measured, and requests with loud queries would take the memory of quiet ones.
+measured, and requests with loud queries would take the memory of quiet ones. A measurement can raise a block
+without limit, but lower it only to ``FLOOR``: what the prompt's last queries did not read, the answer may still need.
 
 Scores are kept as levels, ``STEPS`` per factor of 2: moves are priced per level, and there are few levels.
 
@@ -37,6 +38,7 @@ NEXTRA = np.array([0, 0, 0, 0, 1, 0, 0, 0, 3])
 
 IDLE_SCORE = 0.1  # value of a finished request's block: only a prefix-cache hit would read it
 DEAD_SCORE = 1e-9  # without prefix caching nothing will
+FLOOR = 0.5  # live scores: a measured block is worth at least this much of the table's score
 
 STEPS = 16  # score levels per factor of 2
 LEVELS = 128 * STEPS
@@ -101,7 +103,7 @@ class ChunkPool:
         score = self.scores[:, cls]
         if self.live is not None:
             known = self.weight[blocks] > 0
-            score = np.where(known, (self.live[0][:, :, cls] * self.power[:, :, blocks]).sum(1), score)
+            score = np.where(known, np.maximum((self.live[0][:, :, cls] * self.power[:, :, blocks]).sum(1), FLOOR * score), score)
         at = np.rint(STEPS * np.log2(np.maximum(score, 1e-300))) + _ONE
         self.level[:, blocks] = np.clip(at, 0, LEVELS - 1)
 

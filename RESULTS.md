@@ -48,6 +48,42 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Live scores against the table: text and facts (2026-12-27)
+
+3.5 bits, one H100, 8 GiB of KV, 32 WikiText passages and 96 fact lookups at 8K tokens, full cache, one run per number. KL to stock x 1000
+on the answer; all versions get 96 of 96 facts right on both models.
+
+| | INT4 | table | live, per request | live, cautious | **live, per request + floor (now)** |
+|---|---:|---:|---:|---:|---:|
+| Llama-3.1-8B, text: mean / worst | 2.43 / 3.6 | 1.40 / 2.8 | 1.37 / 5.4 | 1.29 / 3.0 | not run |
+| Llama-3.1-8B, facts | 0.040 | 0.119 | **0.029** | 0.116 | not run |
+| Qwen3-8B, text: mean / worst | 3.11 / 7.0 | 2.20 / 6.4 | 2.27 / 9.7 | 2.19 / 5.6 | not run |
+| Qwen3-8B, facts | 0.043 | 0.042 | **0.005** | 0.046 | not run |
+| Llama-3.1-8B, tok/s, 1K/1K and 8K/1K | 5,319; 1,101 | 5,997; 1,084 | - | 5,976; 1,086 | not run |
+| Qwen3-8B, tok/s, 1K/1K and 8K/1K | 4,837; 891 | - | - | 5,006; 1,016 | not run |
+
+- **Live scores help where the prompt asks about its own text** (facts), hardly on plain continuation, which the drift test measures.
+- **Cautious** (calibrated with the 8 queries the server measures instead of 128, and leaning a quarter on the table): better worst
+  passages, and 1.09x less damage than the table on Llama's text [1.05, 1.13], but the gain on facts is gone (4x more damage than before
+  on Llama [2.5, 6]). On Qwen text it equals the table.
+- **Now: a floor.** Live scores may raise a block freely, but lower it to half the table's score at most (`pool.FLOOR`). On two small models
+  with fresh prompts this kept the gain on facts and did as well on text as the cautious version (below). **Not yet run on an H100.**
+- Qwen's facts differ mostly through one lookup, so its interval is wide (table / per request: 8.2 [1.5, 23.6]).
+- Speed was measured without stock and INT4 in the same run; those numbers are from `20261227_172324/` and `20261227_180627/`.
+
+Real output KL at 3.5 bits relative to INT4 (HF, simulated quantization, 4K prompts, 20 texts and 16 facts per model, never used
+before; `results/live_score_sim/real4.txt`): mean / worst.
+
+| | table | per request | cautious | **with floor** |
+|---|---:|---:|---:|---:|
+| Qwen2.5-0.5B, text | 0.35 / 0.74 | 0.81 / 2.94 | 0.35 / 0.69 | **0.36 / 0.92** |
+| Qwen2.5-0.5B, facts | 0.38 / 3.65 | 0.01 / 0.61 | 0.02 / 0.27 | **0.01 / 0.52** |
+| Llama-3.2-1B, text | 0.58 / 1.02 | 0.78 / 2.40 | 0.56 / 1.32 | **0.58 / 1.50** |
+| Llama-3.2-1B, facts | 1.43 / 3.14 | 0.07 / 0.43 | 0.57 / 0.99 | **0.06 / 0.50** |
+
+Raw files: `20261227_195946/` (cautious, table on Llama; its Qwen run hit the time limit before the table), `20261227_185012/`,
+`20261227_190411/` (per request), `20261227_180627/`, `20261227_172318/` (INT4, Qwen's table).
+
 ## A second model, Qwen3-8B: a flaw found and fixed (2026-12-27)
 
 Calibrated with one command (`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model"). One Modal H100, 8 GiB of KV, one run per number. Raw

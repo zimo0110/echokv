@@ -96,7 +96,7 @@ def write(pool, blocks, count):
 def test_live_score_is_the_calibrated_blend():
     from evaluation.quality_contract.contract import blend, map_at
 
-    z = np.load("evaluation/quality_contract/results/llama8_q8_budget_calibration.npz")
+    z = np.load("evaluation/quality_contract/results/llama8_budget_calibration.npz")
     factor, power = load_live(TABLE, L, BS)
     assert factor.shape == (L, 2, CLASSES)
     e = np.exp(np.random.default_rng(0).normal(-3, 2, (L, 2)))
@@ -136,7 +136,7 @@ def test_requests_share_fairly_however_loud_their_queries():
     mix = np.random.default_rng(1).permutation(2 * N)  # in any order
     pool.measured(blocks[mix], pool.relative(blocks[mix], e[:, :, mix], request[mix]), np.full(2 * N, 8), pool.shared.planner.step)
     assert abs(pool.level[:, :N] - pool.level[:, N : 2 * N]).max() <= 1  # rounding
-    assert abs(np.median(pool.level[:, :N] - before[:, :N])) <= 1 and pool.level[:, :N].std() > before[:, :N].std()
+    assert abs(np.median(pool.level[:, :N] - before[:, :N])) <= 1 and (pool.level[:, :N] != before[:, :N]).mean() > 0.5
     write(pool, np.arange(2 * N, 3 * N), N)  # memory runs out
     assert abs(pool.tag[:, :N].mean() - pool.tag[:, N : 2 * N].mean()) < 0.1
 
@@ -155,6 +155,19 @@ def test_measurements_of_a_block_average_and_fade():
     # Two requests read block 2 in one step: both suffer. Block 1 is not touched.
     pool.measured(np.array([2, 2]), np.concatenate([one(1.0), one(2.0)], 2), np.array([1, 1]), now)
     np.testing.assert_allclose(pool.energy[:, :, 2], 3.0)
+
+
+def test_a_measurement_lowers_a_block_only_so_far():
+    from echokv_vllm.pool import FLOOR, STEPS
+
+    pool = make(4)
+    write(pool, np.arange(4), 4)
+    before = pool.level.copy()
+    e = np.full((L, 2, 4), 1e6, dtype=np.float32)
+    e[:, :, 2] = 0  # nobody read it
+    pool.measured(np.arange(4), e, np.full(4, 8), pool.shared.planner.step)
+    np.testing.assert_allclose(pool.level[:, 2] - before[:, 2], STEPS * np.log2(FLOOR), atol=1)
+    assert (pool.level[:, [0, 1, 3]] > before[:, [0, 1, 3]]).all()
 
 
 def test_a_reused_block_forgets_and_ignores_late_results():

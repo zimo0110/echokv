@@ -48,6 +48,41 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Live scores in the plugin: precision follows what requests read (2026-12-27)
+
+`ECHOKV_LIVE=1` on top of the score table. When a prompt has been read, its last 8 queries are used to measure how much
+quantizing each block would change their output; that corrects the table block by block. Llama-3.1-8B, one Modal H100,
+8 GiB of KV, one run per number, commit `e2d2b01`. Raw files: `20261227_172324/` (speed), `20261227_172318/` (tests, quality),
+`20261227_162715/` (fixed table and 2.5 bits; quality of an earlier version of the live score, commit `77c2d39`).
+
+| | stock | INT4 | 3.5 bits, table | **3.5 bits, live** | 3 bits, table | 3 bits, live |
+|---|---:|---:|---:|---:|---:|---:|
+| KV tokens in 8 GiB | 65,536 | 195,072 | 216,704 | 216,704 | 243,712 | 243,712 |
+| 256 x (1K in, 1K out), tok/s | 3,450 | 5,319 (1.54x) | 5,997 (1.74x) | **5,901 (1.71x)** | - | 5,876 (1.70x) |
+| 64 x (8K in, 1K out), tok/s | 617 | **1,101 (1.78x)** | 1,084 (1.76x) | 1,071 (1.74x) | - | 1,071 (1.74x) |
+| KL to stock x 1000, full cache | 0 | 2.43 ± 0.09 | 1.44 ± 0.09 * | **1.17 ± 0.12** | 2.69 ± 0.20 * | 1.75 ± 0.20 |
+| INT4's KL / this [90% interval] | | 1 | 1.7 [1.6, 1.9] * | **2.1 [1.8, 2.5]** | 0.9 [0.8, 1.1] * | 1.4 [1.2, 1.7] |
+| retrieval at 8K, exact answers | 96/96 | 96/96 | 96/96 * | 96/96 | 96/96 * | **95/96** |
+| the same, KL x 1000 on the answer: needle / lookup | 0 | 0.05 / 0.03 | 0.11 / 0.12 * | 0.01 / 0.03 | 0.28 / 0.52 * | 0.01 / 0.27 |
+| GSM8K, 512 questions, 4K tokens of examples | 77.3% | 76.4% | - | 76.0% (p = 0.21) | - | 77.0% (p = 0.85) |
+
+\* from `20261227_162715/`, against that run's own stock and INT4 (2.49).
+
+- **3.5 bits with live scores is the setting to use on this model:** 11% faster than INT4 on short prompts, 11% more tokens, half
+  the damage. On 8K prompts it is 3% slower than INT4: there it buys quality and room, not speed.
+- **3 bits now does less damage than INT4** (it did not with the table alone), but it is not safe: the same lookup prompt fails
+  in all three runs with live scores. It passes with the table at 3 bits and with live scores at 2.5 and 3.5. The cause is not known.
+- 2.5 bits is too low: KL 3.84 ± 0.93, one passage at 31.
+- **What it costs:** 1-2% of the table's throughput. Measuring generated tokens too (`ECHOKV_LIVE_INTERVAL=64`) costs about 3% more
+  and gained nothing here (KL 1.15 against 1.19 in one run, `20261227_170557/`), so it is off by default.
+- GSM8K shows no significant difference, but it could not detect a loss of a point or two either.
+- Not measured: other models, 32K prompts in the plugin, 70B, serving latency, long answers (drift covers 128 tokens), several seeds.
+
+**Choices behind it** (1B model on a laptop, estimated damage / INT4's, `results/live_score_sim/`): the last 8 queries beat 1,
+16 or 128 spread ones; keys and values can be read back quantized; an unmeasured block counts 2x its table score, because
+precision given up cannot come back; sharing a block's score with its neighbours does not help; the calibration's weights
+between table and measurement are near the best.
+
 ## Tiers per block in the plugin: faster than INT4 and closer to stock (2026-12-27)
 
 Llama-3.1-8B, one Modal H100, 8 GiB of KV for every config, one run per number. `ECHOKV_SCORES=llama-3.1-8b-instruct` with
@@ -74,7 +109,7 @@ Quality **with the cache full** (`evaluation/serving/echokv_task_quality.py`; ot
 | retrieval at 8K, exact answers | 64/64 | 64/64 | 64/64 | 64/64 | 63/64 |
 | GSM8K, 512 questions with 4K tokens of examples | 77.5% | 76.4% | 77.9% | 77.1% | 76.4% |
 
-- **3.5 bits is the setting to use on this model:** 13% more throughput than INT4 where memory is the limit and requests are
+- **3.5 bits is the best fixed-table setting on this model:** 13% more throughput than INT4 where memory is the limit and requests are
   short, with 1.8x less damage.
 - **On 8K prompts there is no clear gain in speed over INT4**, only in quality.
 - GSM8K cannot tell these apart: every difference to stock has p > 0.35.
@@ -92,7 +127,7 @@ Full table: `evaluation/quality_contract/results/llama8_low_budget_long.txt`.
 | fixed table, equal memory per layer | 12.6 | 80 of 87 | 13.3 | 83 of 87 |
 | oldest blocks first | 16.7 | 87 of 87 | 23.4 | 87 of 87 |
 
-So 3 bits is about the floor for the fixed table; a live score would push it lower. Sharing memory between layers is essential here.
+So 3 bits is about the floor for the fixed table; a live score pushes it lower (it is in the plugin now, see above). Sharing memory between layers is essential here.
 
 ## Quality at a fixed memory budget: Llama-3.1-8B, 8K and 32K prompts (2026-12-27, branch `quality-contract`)
 

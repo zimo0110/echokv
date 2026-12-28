@@ -30,7 +30,26 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 - **CPU overhead on fast GPUs is fixed.** H100 profile wall time went from 8.1 s (round 6) to
   3.8 s (round 7); stock is 3.8 s.
 
-### Best setting now: tiers per block, 3.5 bits (2026-12-27, one H100, Llama-3.1-8B, 8 GiB KV)
+### Best setting now: live scores at 3.5 bits (2026-12-27, one H100, Llama-3.1-8B, 8 GiB KV)
+
+`ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=llama-3.1-8b-instruct ECHOKV_LIVE=1`. The score table, corrected for every block by what the
+prompt's last 8 queries read (`live.py`, `kernels/score.py`). Raw files: `results/echokv_gpu/20261227_172324/` (speed),
+`20261227_172318/` (tests, quality), `20261227_162715/` (fixed table, 2.5 bits).
+
+| | stock | INT4 | 3.5 bits, table | **3.5 bits, live** | 3 bits, live |
+|---|---:|---:|---:|---:|---:|
+| throughput, 1K in / 1K out | 3,450 tok/s | 1.54x | 1.74x | **1.71x** | 1.70x |
+| throughput, 8K in / 1K out | 617 tok/s | **1.78x** | 1.76x | 1.74x | 1.74x |
+| damage to predictions, KL x 1000 (full cache) | 0 | 2.43 | 1.44 | **1.17** | 1.75 |
+| retrieval, 8K prompts (full cache) | 96/96 | 96/96 | 96/96 | 96/96 | 95/96 |
+| GSM8K, 512 questions (full cache) | 77.3% | 76.4% | - | 76.0% | 77.0% |
+
+- 2.1x less damage than INT4 (90% interval 1.8-2.5), 11% faster on short prompts, 3% slower on 8K prompts.
+- **Open:** at 3 bits the same lookup prompt (request 19 of the retrieval test) fails in every live run, not with the table.
+  Neither a split answer nor a prompt read in two chunks explains it.
+- Needs a calibrated table, so it works for Llama-3.1-8B-Instruct only. GSM8K differences are not significant.
+
+### The fixed table alone (2026-12-27)
 
 `ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=llama-3.1-8b-instruct`. Combines the `quality-contract` branch's rule
 (which blocks matter) with one chunk pool for all layers. Raw files: `results/echokv_gpu/20261227_142849/`
@@ -251,6 +270,7 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 |---|---|
 | `echokv_vllm/backend.py` | vLLM backend, metadata builder, `_Staging` (per-step upload), canary schedule |
 | `echokv_vllm/tiered_cache.py` | page layout, PyTorch oracle |
+| `echokv_vllm/live.py`, `kernels/score.py` | live scores: which queries are measured and when; the kernel that measures |
 | `echokv_vllm/pool.py`, `scores.py` | the chunk pool all layers share, which blocks give up precision, what each block is worth |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |

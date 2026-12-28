@@ -22,9 +22,15 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261227_131158/`, `132402/`, `133353/`, `134125/` | 1x H100 80GB HBM3 (driver 620.70) | setup check (benchmarks never started) | per-block tiers, first GPU tests: unit tests passed, 2 / 2 / 3 / 1 of 8 real-vLLM tests failed; two real faults (stale price, finished requests' blocks kept), the rest test assumptions; about $0.30 each |
 | `20261227_134647/` | 1x H100 80GB HBM3 (driver 620.70) | setup check mixed out1k latency; stock, INT4, 4, 3.5, 3 bits | tests passed; `mixed` crashed (bug in the benchmark script); commit `91cb4c5`, **before the prefill fix** |
 | `20261227_134719/` | 1x H100 80GB HBM3 (driver 620.70) | setup tasks (quality with a full cache) | 3 bits lost 7 of 64 retrievals: led to the prefill fix. Its drift is from prompt logprobs, not comparable with later runs |
-| `20261227_142849/` | 1x H100 80GB HBM3 (driver 620.70) | setup check mixed out1k latency, commit `68e246e` | **current speed numbers**; all passed |
-| `20261227_142922/` | 1x H100 80GB HBM3 (driver 620.70) | setup tasks, commit `68e246e` | **current quality numbers** |
+| `20261227_142849/` | 1x H100 80GB HBM3 (driver 620.70) | setup check mixed out1k latency, commit `68e246e` | speed with the fixed score table; all passed |
+| `20261227_142922/` | 1x H100 80GB HBM3 (driver 620.70) | setup tasks, commit `68e246e` | quality with the fixed score table |
 | `20261227_144901/` | 1x H100 80GB HBM3 (driver 620.70) | setup out8k latency (32 users); stock, INT4, 3.5, 3 bits | all passed; no clear gain over INT4 at 8K |
+| `20261227_162715/` | 1x H100 80GB HBM3 | setup check tasks; live scores (first version, generated tokens measured too) against the table, commit `77c2d39` | all passed; live 3 bits 95/96 retrievals |
+| `20261227_165257/` | 1x H100 80GB HBM3 | setup out1k out8k, same code | all passed; live scores cost 4% of the table's speed |
+| `20261227_170545/` | 1x H100 80GB HBM3 | setup out1k; where that 4% goes. `echokv-3.5bit-diag` = everything measured, but tiers chosen by the table (a local edit, not committed) | measuring generated tokens: ~3%; scattered tiers: ~1% |
+| `20261227_170557/` | 1x H100 80GB HBM3 | setup tasks; prompts only against all queries | same quality, so prompts only became the default |
+| `20261227_172318/` | 1x H100 80GB HBM3 | setup check tasks, commit `e2d2b01` | **current quality numbers**; 197 unit and 10 real-vLLM tests passed |
+| `20261227_172324/` | 1x H100 80GB HBM3 | setup out1k out8k, commit `e2d2b01` | **current speed numbers** |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

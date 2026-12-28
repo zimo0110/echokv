@@ -8,7 +8,10 @@ The most useful things to improve there:
 
 - **The score table.** It knows only the layer and the distance from the request's end. In simulation at 3 bits,
   the score measured from live queries ("shared") does less damage than the table alone ("static only"); see
-  `evaluation/quality_contract/results/llama8_low_budget_long.txt`. The plugin does not have a live score yet.
+  `evaluation/quality_contract/results/llama8_low_budget_long.txt`. The plugin has that live score now (`ECHOKV_LIVE=1`,
+  [`live.py`](../echokv_vllm/live.py)), and it holds on an H100: see [RESULTS.md](../RESULTS.md).
+- **Better live scores.** On the 1B model a perfect score would do about 5x less damage than ours at 3 bits, so there is room.
+  Open: one lookup prompt that live scores lose at 3 bits. `results/live_score_sim/` has the scripts used to compare ideas.
 - **Tables for other models.** `generic` is a guess: 100 for the first block, then distance to the power -0.6.
 - `evaluation/serving/echokv_pool_sim.py` replays a benchmark's traffic without a GPU and shows the tiers a rule
   ends up with, in seconds.

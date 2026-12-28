@@ -28,6 +28,8 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 |---|---|---|
 | `ECHOKV_MEM_BITS` | 4 | Memory budget in bits/element, any number from 2 to 8, averaged over the whole cache. vLLM sizes the cache for it. |
 | `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `llama-3.1-8b-instruct`, `generic` or a path. Replaces the controller. |
+| `ECHOKV_LIVE` | 0 | 1: correct that table block by block with what each prompt's last queries read. Needs a calibrated table, not `generic`. |
+| `ECHOKV_LIVE_INTERVAL` | 0 | Steps between measurements of generating requests as well (0: never; 64 costs about 3% of the speed). |
 | `ECHOKV_TAU0` | 0.01 | Per-layer canary KL budget: the quality/memory knob. |
 | `ECHOKV_FIXED_BITS` | unset | Pin every layer to one tier, with the controller off (static baselines). |
 | `ECHOKV_INIT_BITS` | highest tier the budget fits (8, 4, 4, 2 for budgets 8, 6, 4, 2) | Starting tier. |

@@ -63,7 +63,8 @@ def main() -> None:
         b = np.concatenate([np.array(r[1][: (a.input_len + r[0]) // bs], dtype=np.int64) for r in groups])
         e = np.exp(rng.normal(-3, 3, (L, 2, b.size))).astype(np.float32)
         t = time.perf_counter()
-        pool.measured(b, e, np.full(b.size, queries), shared.planner.step)
+        which = np.repeat(np.arange(len(groups)), [(a.input_len + r[0]) // bs for r in groups])
+        pool.measured(b, pool.relative(b, e, which), np.full(b.size, queries), shared.planner.step)
         spent += time.perf_counter() - t
 
     none = (np.zeros(0, dtype=np.int64),) * 3

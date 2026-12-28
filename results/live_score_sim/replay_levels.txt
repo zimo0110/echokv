@@ -1,0 +1,50 @@
+Llama-8B smear 7.4 median true/live 0.9
+Qwen3-8B smear 7.6 median true/live 0.9
+Llama-8B 3.5 bits, fillers measure 6x higher (random tokens)
+  table                                passages:  0.11   0.20   0.20 worse   0% total  0.09 | bits 3.47 (3.43..) fillers 3.46, 0.11 | squeezes 51K
+  fair, level 0.25, fresh 1            passages:  0.09   0.27   0.36 worse   0% total  0.08 | bits 3.48 (3.25..) fillers 3.43, 0.10 | squeezes 68K
+  fair, level 0.5, fresh 1             passages:  0.09   0.26   0.30 worse   0% total  0.08 | bits 3.47 (3.25..) fillers 3.44, 0.09 | squeezes 55K
+  fair, level 1, fresh 1               passages:  0.09   0.22   0.23 worse   0% total  0.08 | bits 3.46 (3.25..) fillers 3.45, 0.09 | squeezes 48K
+  fair, level 2, fresh 1               passages:  0.09   0.23   0.26 worse   0% total  0.08 | bits 3.46 (3.17..) fillers 3.45, 0.09 | squeezes 45K
+  fair, level 4, fresh 1               passages:  0.10   0.26   0.30 worse   0% total  0.09 | bits 3.45 (3.05..) fillers 3.46, 0.10 | squeezes 43K
+  fair, level 0.25, fresh 2            passages:  0.10   0.36   0.44 worse   0% total  0.09 | bits 3.52 (3.21..) fillers 3.43, 0.11 | squeezes 99K
+  fair, level 0.5, fresh 2             passages:  0.09   0.27   0.36 worse   0% total  0.08 | bits 3.48 (3.25..) fillers 3.43, 0.10 | squeezes 68K
+  fair, level 1, fresh 2               passages:  0.09   0.26   0.30 worse   0% total  0.08 | bits 3.47 (3.25..) fillers 3.44, 0.09 | squeezes 55K
+  fair, level 2, fresh 2               passages:  0.09   0.22   0.23 worse   0% total  0.08 | bits 3.46 (3.25..) fillers 3.45, 0.09 | squeezes 48K
+  fair, level 4, fresh 2               passages:  0.09   0.23   0.26 worse   0% total  0.08 | bits 3.46 (3.17..) fillers 3.45, 0.09 | squeezes 45K
+Llama-8B 3 bits, fillers measure 6x higher (random tokens)
+  table                                passages:  0.22   0.41   0.41 worse   0% total  0.19 | bits 2.96 (2.94..) fillers 2.96, 0.22 | squeezes 38K
+  fair, level 0.25, fresh 1            passages:  0.22   0.68   0.85 worse   0% total  0.19 | bits 3.01 (2.80..) fillers 2.92, 0.24 | squeezes 43K
+  fair, level 0.5, fresh 1             passages:  0.21   0.62   0.71 worse   0% total  0.18 | bits 2.99 (2.80..) fillers 2.94, 0.22 | squeezes 37K
+  fair, level 1, fresh 1               passages:  0.20   0.52   0.63 worse   0% total  0.17 | bits 2.97 (2.79..) fillers 2.95, 0.20 | squeezes 35K
+  fair, level 2, fresh 1               passages:  0.20   0.45   0.49 worse   0% total  0.17 | bits 2.97 (2.76..) fillers 2.96, 0.20 | squeezes 34K
+  fair, level 4, fresh 1               passages:  0.21   0.43   0.51 worse   0% total  0.18 | bits 2.97 (2.69..) fillers 2.97, 0.20 | squeezes 32K
+  fair, level 0.25, fresh 2            passages:  0.22   0.73   0.91 worse   0% total  0.19 | bits 3.04 (2.79..) fillers 2.92, 0.25 | squeezes 55K
+  fair, level 0.5, fresh 2             passages:  0.22   0.68   0.85 worse   0% total  0.19 | bits 3.01 (2.80..) fillers 2.92, 0.24 | squeezes 43K
+  fair, level 1, fresh 2               passages:  0.21   0.62   0.71 worse   0% total  0.18 | bits 2.99 (2.80..) fillers 2.94, 0.22 | squeezes 37K
+  fair, level 2, fresh 2               passages:  0.20   0.52   0.63 worse   0% total  0.17 | bits 2.97 (2.79..) fillers 2.95, 0.20 | squeezes 35K
+  fair, level 4, fresh 2               passages:  0.20   0.45   0.49 worse   0% total  0.17 | bits 2.97 (2.76..) fillers 2.96, 0.20 | squeezes 34K
+Qwen3-8B 3.5 bits, fillers measure 6x higher (random tokens)
+  table                                passages:  0.34   0.43   0.44 worse   0% total  0.29 | bits 3.45 (3.44..) fillers 3.45, 0.36 | squeezes 54K
+  fair, level 0.25, fresh 1            passages:  0.24   0.46   0.51 worse   0% total  0.22 | bits 3.47 (3.26..) fillers 3.43, 0.24 | squeezes 63K
+  fair, level 0.5, fresh 1             passages:  0.24   0.41   0.42 worse   0% total  0.22 | bits 3.46 (3.31..) fillers 3.44, 0.24 | squeezes 54K
+  fair, level 1, fresh 1               passages:  0.26   0.38   0.40 worse   0% total  0.23 | bits 3.45 (3.31..) fillers 3.45, 0.25 | squeezes 49K
+  fair, level 2, fresh 1               passages:  0.26   0.36   0.38 worse   0% total  0.23 | bits 3.45 (3.30..) fillers 3.45, 0.26 | squeezes 46K
+  fair, level 4, fresh 1               passages:  0.28   0.39   0.44 worse   0% total  0.25 | bits 3.45 (3.18..) fillers 3.46, 0.28 | squeezes 44K
+  fair, level 0.25, fresh 2            passages:  0.23   0.48   0.53 worse   0% total  0.22 | bits 3.50 (3.24..) fillers 3.42, 0.24 | squeezes 93K
+  fair, level 0.5, fresh 2             passages:  0.24   0.46   0.51 worse   0% total  0.22 | bits 3.47 (3.26..) fillers 3.43, 0.24 | squeezes 63K
+  fair, level 1, fresh 2               passages:  0.24   0.41   0.42 worse   0% total  0.22 | bits 3.46 (3.31..) fillers 3.44, 0.24 | squeezes 54K
+  fair, level 2, fresh 2               passages:  0.26   0.38   0.40 worse   0% total  0.23 | bits 3.45 (3.31..) fillers 3.45, 0.25 | squeezes 49K
+  fair, level 4, fresh 2               passages:  0.26   0.36   0.38 worse   0% total  0.23 | bits 3.45 (3.30..) fillers 3.45, 0.26 | squeezes 46K
+Qwen3-8B 3 bits, fillers measure 6x higher (random tokens)
+  table                                passages:  0.78   1.09   1.11 worse  13% total  0.67 | bits 2.99 (2.94..) fillers 2.96, 0.83 | squeezes 42K
+  fair, level 0.25, fresh 1            passages:  0.44   0.79   0.86 worse   0% total  0.40 | bits 3.01 (2.77..) fillers 2.95, 0.46 | squeezes 46K
+  fair, level 0.5, fresh 1             passages:  0.44   0.78   0.84 worse   0% total  0.40 | bits 3.00 (2.76..) fillers 2.96, 0.45 | squeezes 42K
+  fair, level 1, fresh 1               passages:  0.46   0.79   0.88 worse   0% total  0.42 | bits 2.99 (2.72..) fillers 2.96, 0.47 | squeezes 39K
+  fair, level 2, fresh 1               passages:  0.55   1.04   1.17 worse   7% total  0.49 | bits 2.99 (2.67..) fillers 2.96, 0.57 | squeezes 38K
+  fair, level 4, fresh 1               passages:  0.69   1.41   2.05 worse  21% total  0.58 | bits 2.99 (2.53..) fillers 2.97, 0.75 | squeezes 37K
+  fair, level 0.25, fresh 2            passages:  0.45   0.82   0.90 worse   0% total  0.41 | bits 3.03 (2.77..) fillers 2.94, 0.48 | squeezes 56K
+  fair, level 0.5, fresh 2             passages:  0.44   0.79   0.86 worse   0% total  0.40 | bits 3.01 (2.77..) fillers 2.95, 0.46 | squeezes 46K
+  fair, level 1, fresh 2               passages:  0.44   0.78   0.84 worse   0% total  0.40 | bits 3.00 (2.76..) fillers 2.96, 0.45 | squeezes 42K
+  fair, level 2, fresh 2               passages:  0.46   0.79   0.88 worse   0% total  0.42 | bits 2.99 (2.72..) fillers 2.96, 0.47 | squeezes 39K
+  fair, level 4, fresh 2               passages:  0.55   1.04   1.17 worse   7% total  0.49 | bits 2.99 (2.67..) fillers 2.96, 0.57 | squeezes 38K

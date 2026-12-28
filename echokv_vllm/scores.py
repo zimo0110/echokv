@@ -12,7 +12,8 @@ treats all layers alike.
 *Live* scores (``load_live``, ECHOKV_LIVE) add what the running requests' own queries say about each
 block: the output error its quantization would cause in them, measured by kernels/score.py. The same
 calibration says how to weigh that against the table, for K and V separately:
-``score = sum over K, V of e**w0 * table**w1 * (gain * measured)**w2``.
+``score = sum over K, V of e**w0 * table**w1 * (gain * measured)**w2``. The pool then scales it per
+request to the level of the table (``ChunkPool.relative``).
 """
 
 from __future__ import annotations

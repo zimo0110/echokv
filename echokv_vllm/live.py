@@ -124,7 +124,9 @@ class LiveScores:
             if event is not None:
                 event.synchronize()
             full = np.arange(p.table.shape[1]) < (p.lens // self.bs * done)[:, None]  # a block still being written changes
-            self.pool.measured(p.table[full], host.numpy()[:, :, full], np.repeat(p.pos.shape[1], full.sum()), p.step)
+            blocks = p.table[full]
+            energy = self.pool.relative(blocks, host.numpy()[:, :, full], np.nonzero(full)[0])
+            self.pool.measured(blocks, energy, np.repeat(p.pos.shape[1], blocks.size), p.step)
             self.done += int(done.sum())
 
     def _check(self, part, table, lens) -> None:

@@ -14,9 +14,10 @@ few steps (``quote``): a price that outlived the blocks it came from would keep 
 
 Scores come from ``scores.py``: per layer, the first block of a request and then by distance from
 the request's end. The backend tells the pool where blocks sit (``place``, ``refresh``). With ``live``
-it also reports what the requests' own queries say about each block (``measured``), which then enters
-its score. A new block has no such measurement yet, and precision given up cannot come back, so until
-it is measured its score counts ``FRESH`` times.
+it also reports what the requests' own queries say about each block (``measured``), which then replaces
+its score. That says which blocks of a request matter, not which request does: ``relative`` first scales every
+request so that its typical block scores what the table says. Otherwise a block would change value just by being
+measured, and requests with loud queries would take the memory of quiet ones.
 
 Scores are kept as levels, ``STEPS`` per factor of 2: moves are priced per level, and there are few levels.
 
@@ -36,7 +37,6 @@ NEXTRA = np.array([0, 0, 0, 0, 1, 0, 0, 0, 3])
 
 IDLE_SCORE = 0.1  # value of a finished request's block: only a prefix-cache hit would read it
 DEAD_SCORE = 1e-9  # without prefix caching nothing will
-FRESH = 2.0  # live scores: value of a block not measured yet, relative to the table's score (best of 0.5 to 8 in replays)
 
 STEPS = 16  # score levels per factor of 2
 LEVELS = 128 * STEPS
@@ -101,9 +101,22 @@ class ChunkPool:
         score = self.scores[:, cls]
         if self.live is not None:
             known = self.weight[blocks] > 0
-            score = np.where(known, (self.live[0][:, :, cls] * self.power[:, :, blocks]).sum(1), score * FRESH)
+            score = np.where(known, (self.live[0][:, :, cls] * self.power[:, :, blocks]).sum(1), score)
         at = np.rint(STEPS * np.log2(np.maximum(score, 1e-300))) + _ONE
         self.level[:, blocks] = np.clip(at, 0, LEVELS - 1)
+
+    def relative(self, blocks: np.ndarray, energy: np.ndarray, request: np.ndarray) -> np.ndarray:
+        """``energy`` (see ``measured``) scaled per request, so that the median ratio of live to table scores of
+        its blocks is 1. ``request[i]``: which one ``blocks[i]`` was measured for."""
+        factor, power = self.live
+        cls = self.cls[blocks]
+        live = (factor[:, :, cls] * np.exp(power * np.log(np.maximum(energy, 1e-30)))).sum(1)
+        ratio = np.log2(self.scores[:, cls]) - np.log2(live)
+        shift = np.zeros(blocks.size)
+        for r in np.unique(request):
+            of = request == r
+            shift[of] = np.median(ratio[:, of])
+        return energy * np.exp2(shift / power).astype(np.float32)
 
     def measured(self, blocks: np.ndarray, energy: np.ndarray, queries: np.ndarray, step: int) -> None:
         """Output error ``[layers, 2 (K, V), m]`` that quantizing ``blocks`` at 1 bit would cause per query, averaged

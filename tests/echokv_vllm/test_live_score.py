@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from echokv_vllm.kernels import score
-from echokv_vllm.pool import FRESH, ChunkPool
+from echokv_vllm.pool import ChunkPool
 from echokv_vllm.scores import CLASSES, load_live, load_scores
 from echokv_vllm.write_plan import SharedState
 from test_decode_kernel import DEVICE, TRITON_OK, build
@@ -124,6 +124,23 @@ def test_blocks_the_queries_read_keep_their_precision():
     assert abs(fixed.tag[:, 5].mean() - fixed.tag[:, [4, 6]].mean()) < 0.3
 
 
+def test_requests_share_fairly_however_loud_their_queries():
+    """Measuring says which blocks of a request matter; it moves no memory from one request to another."""
+    pool = make(3, n=3 * N)
+    for i in range(2):
+        write(pool, np.arange(i * N, (i + 1) * N), N)
+    before = pool.level.copy()
+    one = np.exp(np.random.default_rng(0).normal(-3, 2, (L, 2, N))).astype(np.float32)
+    one[:, :, 7] = 0  # nobody looks at it
+    e, blocks, request = np.concatenate([one, 1e4 * one], 2), np.arange(2 * N), np.repeat([5, 9], N)
+    mix = np.random.default_rng(1).permutation(2 * N)  # in any order
+    pool.measured(blocks[mix], pool.relative(blocks[mix], e[:, :, mix], request[mix]), np.full(2 * N, 8), pool.shared.planner.step)
+    assert abs(pool.level[:, :N] - pool.level[:, N : 2 * N]).max() <= 1  # rounding
+    assert abs(np.median(pool.level[:, :N] - before[:, :N])) <= 1 and pool.level[:, :N].std() > before[:, :N].std()
+    write(pool, np.arange(2 * N, 3 * N), N)  # memory runs out
+    assert abs(pool.tag[:, :N].mean() - pool.tag[:, N : 2 * N].mean()) < 0.1
+
+
 def test_measurements_of_a_block_average_and_fade():
     pool = make(4)
     write(pool, np.arange(4), 4)
@@ -152,13 +169,11 @@ def test_a_reused_block_forgets_and_ignores_late_results():
     assert (pool.weight[:4] == 0).all()
 
 
-def test_an_unmeasured_block_counts_more_than_the_table_says():
+def test_an_unmeasured_block_counts_what_the_table_says():
     fixed, live = make(3, live=False), make(3)
     for pool in (fixed, live):
         write(pool, np.arange(4), 4)
-    from echokv_vllm.pool import STEPS
-
-    np.testing.assert_allclose(live.level[:, :4] - fixed.level[:, :4], STEPS * np.log2(FRESH), atol=1)
+    assert (live.level[:, :4] == fixed.level[:, :4]).all()
 
 
 # -- choosing and reading measurements -----------------------------------------
@@ -187,8 +202,9 @@ def scorer(bs, interval, n=16):
 
     from echokv_vllm.live import LiveScores
 
-    pool = SimpleNamespace(shared=SimpleNamespace(planner=SimpleNamespace(step=5)), got=[])
+    pool = SimpleNamespace(shared=SimpleNamespace(planner=SimpleNamespace(step=5)), got=[], requests=[])
     pool.measured = lambda *a: pool.got.append(a)
+    pool.relative = lambda blocks, energy, request: (pool.requests.append(request.tolist()), energy)[1]
     impl = SimpleNamespace(store=SimpleNamespace(pool=pool), scale=1.0, stash=torch.zeros(256, 4, 8), stash_out=torch.zeros(256, 4, 8))
     return LiveScores([impl], bs, interval, lambda x: x), pool
 
@@ -224,6 +240,7 @@ def test_results_arrive_two_builds_later_without_unfinished_blocks(monkeypatch):
     (b1, e1, w1, step), (b2, e2, w2, _) = pool.got
     assert b1.tolist() == [9] and w1.tolist() == [8] and e1[0, 0].tolist() == [9] and step == 5  # block 1 holds 4 of 16
     assert b2.tolist() == [7, 3] and w2.tolist() == [1, 1] and s.done == 3
+    assert pool.requests == [[0], [0, 0]]
 
 
 def test_a_prompt_counts_only_once_it_has_been_read(monkeypatch):

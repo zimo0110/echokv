@@ -96,7 +96,7 @@ def write(pool, blocks, count):
 def test_live_score_is_the_calibrated_blend():
     from evaluation.quality_contract.contract import blend, map_at
 
-    z = np.load("evaluation/quality_contract/results/llama8_budget_calibration.npz")
+    z = np.load("evaluation/quality_contract/results/llama8_q8_budget_calibration.npz")
     factor, power = load_live(TABLE, L, BS)
     assert factor.shape == (L, 2, CLASSES)
     e = np.exp(np.random.default_rng(0).normal(-3, 2, (L, 2)))

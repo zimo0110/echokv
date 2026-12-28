@@ -211,6 +211,19 @@ def live_blocks(cm, block_size: int, lens: np.ndarray) -> tuple[np.ndarray, np.n
     return rows[held].astype(np.int64), index[held], np.broadcast_to(count[:, None], rows.shape)[held]
 
 
+def block_rows(cm, block_size: int, reqs: np.ndarray, blocks: np.ndarray) -> np.ndarray | None:
+    """The first ``blocks[i]`` block ids of requests ``reqs[i]``, ``[n, max(blocks)]`` padded with 0."""
+    found = _find_rows(cm, block_size)
+    if found is None:
+        return None
+    table, row_map = found
+    if row_map is not None and reqs.max() >= row_map.size:
+        return None
+    width = int(blocks.max())
+    rows = table[reqs if row_map is None else row_map[reqs], :width].astype(np.int64)
+    return np.where(np.arange(width) < blocks[:, None], rows, 0)
+
+
 def opened_blocks(slots: np.ndarray, qsl: np.ndarray, lens: np.ndarray, block_size: int):
     """The blocks a step starts to write, in the form of ``live_blocks``."""
     rows = np.flatnonzero((slots >= 0) & (slots % block_size == 0))

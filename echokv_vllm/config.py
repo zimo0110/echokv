@@ -10,6 +10,10 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
                             blocks matter: a name from score_tables/, a file, or "generic". The
                             canary and controller are then off. Default: unset for budgets 2, 4, 6
                             and 8 (the controller picks a tier per layer), "generic" for others
+    ECHOKV_LIVE             1 to let the running requests' own queries correct that table, block by
+                            block (live.py). Needs a calibrated table, i.e. not "generic"
+    ECHOKV_LIVE_INTERVAL    steps between measurements of generating requests (default 64); every
+                            prompt is measured when it is read
     ECHOKV_INIT_BITS        starting tier for every layer (default: highest tier
                             the budget gives every block, i.e. 8, 4, 4, 2 for
                             budgets 8, 6, 4, 2)
@@ -56,6 +60,8 @@ class EchoKVConfig:
     controller: ControllerParams = field(default_factory=ControllerParams)
     scores: str = "generic"  # what blocks are worth when memory runs out
     priced: bool = False  # ... and also when they open, instead of the controller's tier
+    live: bool = False  # ... corrected by measuring
+    live_interval: int = 64
 
 
 def _get(name: str, default, cast):
@@ -99,13 +105,17 @@ def load_config() -> EchoKVConfig:
         controller=params,
         scores=scores or "generic",
         priced=scores is not None,
+        live=_get("ECHOKV_LIVE", "0", str) == "1",
+        live_interval=_get("ECHOKV_LIVE_INTERVAL", 64, int),
     )
+    if cfg.live and not cfg.priced:
+        raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")
     if params.tau_scaling not in ("none", "sqrt"):
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
     if not 2 <= cfg.mem_bits <= 8:
         raise ValueError(f"ECHOKV_MEM_BITS must be from 2 to 8, got {cfg.mem_bits}")
-    if cfg.canary_interval < 1:
-        raise ValueError("ECHOKV_CANARY_INTERVAL must be >= 1")
+    if cfg.canary_interval < 1 or cfg.live_interval < 1:
+        raise ValueError("ECHOKV_CANARY_INTERVAL and ECHOKV_LIVE_INTERVAL must be >= 1")
     if cfg.k_group < 16 or cfg.k_group & (cfg.k_group - 1):
         # The kernels tile K groups for tl.dot (>= 16) with power-of-2 ranges.
         raise ValueError(f"ECHOKV_K_GROUP must be a power of 2 and >= 16, got {cfg.k_group}")

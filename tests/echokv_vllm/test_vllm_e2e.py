@@ -156,3 +156,32 @@ def test_priced_tiers_at_a_fractional_budget_in_vllm(tmp_path, graphs):
         assert x["tiers_in_sync"] and sum(n > 0 for n in x["blocks_now"].values()) > 1, x
         assert x["fires"] == 0  # no canary
     assert all(len(t.strip()) > 0 for t in e["texts"])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("graphs", [False, True])
+def test_live_scores_in_vllm(tmp_path, graphs):
+    """Requests' own queries are measured while they run (each measurement checks that rows, blocks and outputs
+    belong together), reach the pool, and tiers still add up."""
+    pytest.importorskip("vllm")
+    torch = pytest.importorskip("torch")
+    if graphs and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    import numpy as np
+
+    table = np.exp(np.random.default_rng(0).normal(-6, 1, (24, 2, 6)))  # Qwen2.5-0.5B has 24 layers
+    np.savez(tmp_path / "table.npz", scores=table.sum(1), static=table, gain=np.full((24, 2), 1e-3), w=[-4.5, 0.2, 0.5], block_size=64)
+    out = tmp_path / "smoke.json"
+    subprocess.run(
+        [sys.executable, str(DRIVER), "--mem-bits", "3", "--kv-cache-mib", "9", "--max-model-len", "640", "--block-size", "64",
+         "--ignore-eos", "--max-tokens", "440", "--out", str(out)] + (["--cudagraph", "--recycle", "--dtype", "bfloat16"] if graphs else []),
+        check=True, cwd=tmp_path,
+        env=dict(os.environ, ECHOKV_SCORES=str(tmp_path / "table.npz"), ECHOKV_LIVE="1", ECHOKV_LIVE_INTERVAL="16", ECHOKV_CHECK_HOST_SLOTS="1"),
+    )
+    e = json.loads(out.read_text())["echokv"]
+    st = e["state"]
+    assert st["live_scores"] > 50 and st["blocks_measured"] >= 10
+    now = {b: sum(x["blocks_now"][str(b)] for x in st["layers"]) for b in (2, 4, 8)}
+    assert now[4] + 3 * now[8] + st["pool_free"] == st["pool_size"] and now[2]
+    assert all(x["tiers_in_sync"] for x in st["layers"])
+    assert all(len(t.strip()) > 0 for t in e["texts"])

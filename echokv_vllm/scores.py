@@ -8,6 +8,11 @@ from the end. Derivation and evidence: docs/QUALITY_CONTRACT.md ("static map").
 A table is calibrated once per model (evaluation/quality_contract) and costs nothing at run
 time. ``generic`` needs no calibration: it has the average shape of the Llama-3.1-8B table and
 treats all layers alike.
+
+*Live* scores (``load_live``, ECHOKV_LIVE) add what the running requests' own queries say about each
+block: the output error its quantization would cause in them, measured by kernels/score.py. The same
+calibration says how to weigh that against the table, for K and V separately:
+``score = sum over K, V of e**w0 * table**w1 * (gain * measured)**w2``.
 """
 
 from __future__ import annotations
@@ -35,22 +40,42 @@ def table_names() -> list[str]:
     return sorted(p.stem for p in TABLES.glob("*.npz"))
 
 
-def load_scores(name: str, layers: int, block_size: int) -> np.ndarray:
-    """Scores ``[layers, CLASSES]``. ``name``: "generic", a table shipped in score_tables/, or a path."""
-    dist = 2.0 ** (np.arange(CLASSES - 1) / 4)  # in blocks
-    if name == "generic":
-        return np.tile(np.r_[100.0, dist**-0.6], (layers, 1))
+def _open(name: str, layers: int) -> dict[str, np.ndarray]:
     path = TABLES / f"{name}.npz"
     if not path.exists():
         path = Path(name)
     if not path.exists():
         raise ValueError(f"ECHOKV_SCORES={name}: not a file, 'generic' or one of {table_names()}")
     with np.load(path) as z:
-        table = np.asarray(z["scores"], dtype=np.float64)  # [layers, 1 + distance bins of doubling width]
-        unit = int(z["block_size"])
-    if table.shape[0] != layers:
-        raise ValueError(f"score table {path.name} is for {table.shape[0]} layers, the model has {layers}")
+        out = {k: np.asarray(z[k], dtype=np.float64) for k in z.files}
+    if len(out["scores"]) != layers:
+        raise ValueError(f"score table {path.name} is for {len(out['scores'])} layers, the model has {layers}")
+    return out
+
+
+def _by_class(table: np.ndarray, unit: float, block_size: int) -> np.ndarray:
+    """``[layers, 1 + distance bins of doubling width]``, in blocks of ``unit`` tokens, to ``[layers, CLASSES]``."""
     centre = np.log2(1.5 * 2.0 ** np.arange(table.shape[1] - 1) - 0.5)
-    x = np.log2(dist * block_size / unit)  # calibrated in blocks of ``unit`` tokens
+    x = np.arange(CLASSES - 1) / 4 + np.log2(block_size / unit)
     lg = np.log(np.maximum(table, 1e-14))
     return np.exp(np.stack([np.r_[row[0], np.interp(x, centre, row[1:])] for row in lg]))
+
+
+def load_scores(name: str, layers: int, block_size: int) -> np.ndarray:
+    """Scores ``[layers, CLASSES]``. ``name``: "generic", a table shipped in score_tables/, or a path."""
+    if name == "generic":
+        return np.tile(np.r_[100.0, 2.0 ** (-0.15 * np.arange(CLASSES - 1))], (layers, 1))
+    z = _open(name, layers)
+    return _by_class(z["scores"], float(z["block_size"]), block_size)
+
+
+def load_live(name: str, layers: int, block_size: int) -> tuple[np.ndarray, float]:
+    """``(factor [layers, 2 (K, V), CLASSES], power)``: a measured block scores ``sum(factor * measured**power)``."""
+    z = {} if name == "generic" else _open(name, layers)
+    if not {"static", "gain", "w"} <= z.keys():
+        raise ValueError(f"ECHOKV_LIVE needs a calibrated score table (see score_tables/), and '{name}' is not one")
+    unit = float(z["block_size"])
+    w0, w1, w2 = z["w"]
+    table = np.stack([_by_class(z["static"][:, side], unit, block_size) for side in (0, 1)], 1)
+    gain = z["gain"] * unit / block_size  # a smaller block holds less of the error
+    return np.exp(w0) * table**w1 * gain[:, :, None] ** w2, float(w2)

@@ -130,7 +130,7 @@ def bench_shrink(counts=(1, 8, 64), reps: int = 8, device: str = "cuda", layers:
                     start.record()
                 t = time.perf_counter()
                 # What opening blocks costs when the pool is empty: the pool picks n blocks per layer.
-                pool._sell(n * layers * int(NEXTRA[old] - NEXTRA[new]), none, none, none, np.zeros((layers, 0), np.uint8))
+                pool._sell(n * layers * int(NEXTRA[old] - NEXTRA[new]), none, none, np.zeros((layers, 0), np.int64), np.zeros((layers, 0), np.uint8))
                 batch = shrink.collect(stores)
                 shrink.apply(batch)
                 host.append((time.perf_counter() - t) * 1e3)

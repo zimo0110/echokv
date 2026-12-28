@@ -159,7 +159,7 @@ def carve(buf: torch.Tensor, layout: TieredLayout, layers: int, num_blocks: int)
 
 def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residuals: list[torch.Tensor],
                 shared: SharedState | None = None, only_int4: bool = False, scores: np.ndarray | None = None,
-                priced: bool = False, reuse: bool = True) -> list["TieredKVCache"]:
+                priced: bool = False, reuse: bool = True, live=None) -> list["TieredKVCache"]:
     """One store per layer (= per residual buffer) over ``buf``, sharing its chunk pool."""
     layers = len(residuals)
     pages, chunks = carve(buf, layout, layers, num_blocks)
@@ -168,7 +168,7 @@ def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residu
     if shared is None:
         shared = SharedState(num_blocks, layout.block_size, layout.k_group, residuals[0].shape[0] - 1,
                              kref_window=layout.k_group, device=buf.device)
-    pool = ChunkPool(shared, layers, chunks.shape[0], scores, priced, reuse)
+    pool = ChunkPool(shared, layers, chunks.shape[0], scores, priced, reuse, live)
     stores = [TieredKVCache(layout, p, chunks, r, pool, i, only_int4) for i, (p, r) in enumerate(zip(pages, residuals))]
     # Every layer's page headers, layer by layer: one write opens blocks in all of them.
     row = layout.page_bytes

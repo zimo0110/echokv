@@ -17,6 +17,9 @@ CONFIGS = {
     # Tiers per block, chosen by price from the Llama-3.1-8B score table, memory shared by all layers.
     **{f"echokv-{b}bit": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct"}
        for b in ("2.5", "3", "3.5", "4")},
+    # The same, corrected by measuring what the running requests' own queries read.
+    **{f"echokv-{b}bit-live": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct", "ECHOKV_LIVE": "1"}
+       for b in ("2.5", "3", "3.5", "4")},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 

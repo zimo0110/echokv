@@ -78,6 +78,8 @@ def get_state(model: torch.nn.Module) -> dict:
         "avg_bits_now": sum(b * v for b, v in now.items()) / blocks if blocks else None,  # over blocks in the cache
         "priced": pool is not None and pool.priced,  # tiers per block by price: tier_vector is unused
         "price": pool.price if pool else None,
+        "live_scores": impl.live.done if pool and impl.live else None,  # requests measured so far
+        "blocks_measured": int((pool.weight > 0).sum()) if pool and pool.live else None,
         "pool_free": pool.free if pool else None,  # chunks of the pool all layers share
         "pool_size": pool.size if pool else None,
         "layers": layers,

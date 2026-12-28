@@ -48,7 +48,7 @@ def test_choice_is_the_best_one_for_the_memory(bits):
         cls = block_class(np.arange(N) == 0, N - np.arange(N))
         best = fit_budget(scores[:, cls], bits)
         assert pool.free <= 1 and pool.tag.mean() <= bits
-        assert damage(scores, pool.tag, cls) <= damage(scores, best, cls) * 1.0001
+        assert damage(scores, pool.tag, cls) <= damage(scores, best, cls) * 1.01  # scores are rounded to levels
         # A cell shares one price, so its blocks may be split differently; nothing else differs.
         assert (pool.tag != best).sum() <= 2 * np.bincount(cls).max()
 

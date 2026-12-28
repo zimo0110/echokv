@@ -51,13 +51,14 @@ from echokv_vllm._util import to_device
 from echokv_vllm.canary import canary_kl, ring_view
 from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
+from echokv_vllm import live as live_scores
 from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, live_blocks, opened_blocks, split_batch
 from echokv_vllm.kernels import shrink
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_attention
 from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
 from echokv_vllm.kernels.tune import tune_decode, warm_prefill
 from echokv_vllm.quant import SUPPORTED_BITS
-from echokv_vllm.scores import load_scores
+from echokv_vllm.scores import load_live, load_scores
 from echokv_vllm.tiered_cache import NEXTRA, TieredKVCache, TieredLayout, header_rows, make_stores, prepare
 from echokv_vllm.write_plan import SharedState, WriteMeta
 
@@ -127,8 +128,8 @@ class EchoKVMetadata:
     block_table: torch.Tensor
     slot_mapping: torch.Tensor
     write: WriteMeta | None  # None: no KV cache bound yet (memory profiling); attention is skipped
-    canary_rows: torch.Tensor | None  # [canary_max_q] query rows to stash for the canary
-    fire: bool  # this step's query rows feed the canary (computed at the next build)
+    canary_rows: torch.Tensor | None  # query rows to stash for the canary, or for live scores
+    fire: bool  # this step's query rows are used (at the next build)
     decode_rows: torch.Tensor | None  # [nd] query rows for the decode kernel (single tokens, short chunks)
     decode_reqs: torch.Tensor | None  # [nd] their request indices
     decode_lens: torch.Tensor | None  # [nd] cache lengths they see (0 = CUDA-graph padding)
@@ -274,6 +275,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         self._step = 0
         self._fire_pending = False
         self._measure: tuple[int, float] | None = None  # (rows, mean ctx) stashed last step
+        self._live: live_scores.LiveScores | None = None
         self._pending: tuple[torch.Tensor, float] | None = None  # last δ̂ [layers, tiers], not yet consumed
 
     # -- binding ----------------------------------------------------------
@@ -306,7 +308,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             raise NotImplementedError("EchoKV does not support models with several KV cache groups")
         self._bind(caches)
         tail = self.cap * (4 + 3 * len(self._impls)) + 64
-        self._staging = _Staging(self.cap, cfg.canary_max_q, 3 + cfg.k_group, tail, self.device)
+        self._staging = _Staging(self.cap, _stash_rows(cfg), 3 + cfg.k_group, tail, self.device)
         self._cache_ptr = caches[0].data_ptr()
         self._measure = self._pending = None
         if self.use_triton and self.device.type == "cuda":
@@ -319,6 +321,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             pool = impl.store.pool
             if not impl.store.only_int4 and 0 < pool.size < NEXTRA[8] * pool.layers * num_blocks:
                 shrink.warm(impl.store)  # INT8 in every block would not fit, whatever the controller starts at
+            if self._live is not None:
+                live_scores.warm(impl)
         return True
 
     def _bind(self, caches: list[torch.Tensor]) -> None:
@@ -348,11 +352,15 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             layout, buf, n, [impl.residual for impl in self._impls], self.shared,
             only_int4=cfg.controller.fixed_bits == 4 and cfg.mem_bits >= 4,
             scores=load_scores(cfg.scores, len(caches), bs), priced=cfg.priced, reuse=self.prefix_caching,
+            live=load_live(cfg.scores, len(caches), bs) if cfg.live else None,
         )
         for impl, store in zip(self._impls, stores):
             impl.store = store
         stores[0].pool.policy = self._impls[0].shrink_policy
         stores[0].pool.idle_steps = self.idle_steps
+        self._live = live_scores.LiveScores(self._impls, bs, cfg.live_interval, _tp_sum, self.check_host_slots) if cfg.live else None
+        for impl in self._impls:
+            impl.live = self._live
 
     # -- canary -----------------------------------------------------------
 
@@ -425,11 +433,13 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
         if attached:
             if self._measure is not None:
                 self._run_canary()  # before this step's plan moves the K_ref ring
+            if self._live is not None:
+                self._live.run()  # before this step moves or overwrites any block
             if not dummy:
                 self._step += 1
                 if self._step % self.cfg.canary_interval == 0 and not self.cfg.priced:
                     self._fire_pending = True
-            nq = self.cfg.canary_max_q
+            nq = _stash_rows(self.cfg)
             canary = np.zeros(nq, dtype=np.int64)
             if self._fire_pending and last_rows.size:
                 self._fire_pending = False
@@ -446,6 +456,10 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                     if pool.priced:
                         pool.quote()
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
+                if self._live is not None:
+                    rows = self._live.pick(cm, qsl, lens, prefill, prefill_reqs)
+                    if rows is not None:
+                        canary, fire = rows, True
             write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live)
             if d_idx.size:
                 decode_rows, decode_reqs, decode_lens = decode
@@ -556,7 +570,9 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         )
         # Explicit dtype: vLLM builds layers under the model's default dtype.
         self.kref_buf = torch.zeros(cfg.kref_window, self.num_kv_heads, head_size, dtype=torch.float32)
-        self.stash = torch.zeros(cfg.canary_max_q, num_heads, head_size, dtype=_model_dtype())
+        self.stash = torch.zeros(_stash_rows(cfg), num_heads, head_size, dtype=_model_dtype())
+        self.stash_out = torch.zeros_like(self.stash) if cfg.live else None  # and what they got (live scores)
+        self.live: live_scores.LiveScores | None = None
         self.store: TieredKVCache | None = None
         self.shrink_policy = None  # see control.set_shrink_policy; outlives the store, which vLLM may replace
         self.forward_calls = 0  # eager forwards; CUDA-graph replays do not enter Python
@@ -565,6 +581,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.residual = self.residual.to(device)
         self.kref_buf = self.kref_buf.to(device)
         self.stash = self.stash.to(device)
+        self.stash_out = None if self.stash_out is None else self.stash_out.to(device)
 
     # vLLM resets this attribute on every impl when it frees a KV cache (the
     # small one it profiles memory with). The store must go too: it views the
@@ -640,10 +657,12 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
                     out=output.view(output.shape[0], -1, query.shape[-1]),
                     num_splits=md.num_splits,
                 )
-        # The canary's query rows; the builder measures δ̂ at the next step. A
+        # The canary's (or live scores') query rows; the builder measures at the next step. A
         # graph captures the copy unconditionally (its rows are valid either way).
         if md.fire or _capturing(query):
             torch.index_select(query, 0, md.canary_rows, out=self.stash)
+            if self.stash_out is not None:
+                torch.index_select(output.view(output.shape[0], *query.shape[1:]), 0, md.canary_rows, out=self.stash_out)
         return output
 
 
@@ -662,6 +681,10 @@ def _check_supported(vllm_config) -> None:
 
 def _capturing(t: torch.Tensor) -> bool:
     return t.is_cuda and torch.cuda.is_current_stream_capturing()
+
+
+def _stash_rows(cfg) -> int:
+    return live_scores.ROWS if cfg.live else cfg.canary_max_q
 
 
 def _block_multiple() -> int:
@@ -684,6 +707,12 @@ def _model_dtype() -> torch.dtype:
 
     vc = get_current_vllm_config_or_none()
     return vc.model_config.dtype if vc is not None else torch.float32
+
+
+def _tp_sum(x: torch.Tensor) -> torch.Tensor:
+    from vllm.distributed import get_tensor_model_parallel_world_size, tensor_model_parallel_all_reduce
+
+    return x if get_tensor_model_parallel_world_size() == 1 else tensor_model_parallel_all_reduce(x)
 
 
 def _tp_mean(x: torch.Tensor) -> torch.Tensor:

@@ -3,6 +3,9 @@
     modal run --detach scripts/modal_quality_contract.py --name llama8 --hours 1.5     # returns at once
     modal run scripts/modal_quality_contract.py --name llama8 --fetch                  # copy the results here
 
+A new model for the plugin: run with --name X --model ORG/NAME --download --hours 0.2 --args=--table, --fetch it, then
+    python -m evaluation.quality_contract.budget --out evaluation/quality_contract/results/X --table echokv_vllm/score_tables/NAME.npz
+
 --download fetches new weights on a CPU machine first (keep this machine awake for that part).
 --args is passed to budget.py. --hours is a hard limit on the GPU container, and so on the bill. Results go
 to the volume "echokv-results" under quality_contract/ after every request; rerunning the same --name
@@ -67,8 +70,8 @@ def run(name: str, model: str, args: str) -> int:
 def main(name: str, hours: float = 1.0, model: str = MODEL, args: str = "", fetch: bool = False, download: bool = False):
     if fetch:
         dest = REPO / "evaluation" / "quality_contract" / "results"
-        for f in (f"{name}_budget_long.json", f"{name}_budget_calibration.npz"):
-            subprocess.run([sys.executable, "-m", "modal", "volume", "get", "--force", "echokv-results", f"/quality_contract/{f}", str(dest / f)], check=True)
+        for f, needed in ((f"{name}_budget_calibration.npz", True), (f"{name}_budget_long.json", False)):  # no tests with --table
+            subprocess.run([sys.executable, "-m", "modal", "volume", "get", "--force", "echokv-results", f"/quality_contract/{f}", str(dest / f)], check=needed)
         return
     if download:
         prefetch.remote(model)

@@ -19,3 +19,5 @@ Does it work in general? (`collect_q.py`: the same data for Qwen2.5-0.5B.)
   measurement both rank in the middle.
 - `fair.py` -> `fair.txt`, `tail.py` -> `tail.txt`: normalising scores per request, and protecting unmeasured blocks. Neither removes the
   worst case at 3 bits; at 3.5 bits there is none.
+- `general_8b.py` -> `general_8b.txt`: the same for Llama-3.1-8B and Qwen3-8B on the 8 held-out calibration texts, one cache for all.
+  Reads `evaluation/quality_contract/results/{llama8,qwen3_8b}_table_budget_calibration.npz`. Needs `general.py`'s data next to it.

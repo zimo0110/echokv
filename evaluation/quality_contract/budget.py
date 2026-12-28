@@ -187,7 +187,9 @@ if __name__ == "__main__":
     p.add_argument("--table", nargs="?", const="", help="only calibrate, and write the plugin's score table (here)")
     a = p.parse_args()
     if a.table is not None and not a.model:
-        p.error("--table needs --model")
+        if not a.table:
+            p.error("--table needs --model, or a path to write an existing calibration to")
+        write_table(f"{a.out}_budget_calibration.npz", a.table, a.block)
     if a.model:
         measure(a)
     if a.table is None:

@@ -59,8 +59,12 @@ How it stays safe on models nobody has tried:
   The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.
 - **It never recommends less than 3.5 bits.** Below that, one badly judged block can ruin an answer, and 8 texts do not show it
   (`results/live_score_sim/`, `cliff.txt`, `pick.txt`).
-- **Calibration is not optional.** Two small models did as well at 3.5 bits without one, but the per-layer corrections of the 8B models
-  are 20-230x apart (p90/p10; 4-9x in the small ones), more than the 25x between INT2's and INT4's noise.
+- **It does not hang on the calibration being good.** On both 8B models, live scores with the other model's calibration, or with no
+  per-layer correction at all, are still predicted to beat INT4 on every held-out text at 3.5 bits, with 10-30% more damage than with
+  their own (`general_8b.txt`). Use 8 texts: on Qwen3-8B one text was not enough. Two calibrations of one model differ by 10-40% per
+  text, because sensitivities are sampled.
+
+These are predictions from gradients on 8 texts per model, not served requests; [RESULTS.md](../RESULTS.md) has those.
 
 ## Design
 

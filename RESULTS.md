@@ -48,6 +48,61 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Four models, speed per user, full GSM8K and 3 bits (2026-12-27, branch `runs-20261227`)
+
+The runs of `docs/NEXT_RUNS.md`. One H100 per run, 8 GiB of KV, same memory for every column, one run per number. All GPU tests pass
+(199 unit, 10 skipped; 10 real vLLM). Raw files: `20261227_230655/` (Llama), `20261227_231754/` (Qwen3), `20261227_232207/` (Mistral, Qwen2.5).
+
+**Quality with a full cache.** KL to stock x 1000. "Less damage" is INT4 / 3.5 bits live on the same 32 texts, 90% interval.
+
+| | text: INT4 | text: 3.5 live | less damage on text | facts (needle / lookup): INT4 | facts: 3.5 live | right answers: stock / INT4 / 3.5 live |
+|---|---:|---:|---:|---:|---:|---:|
+| Llama-3.1-8B | 2.43 | **1.19** | 2.0x [1.8, 2.3] | 0.05 / 0.03 | 0.06 / 0.05 | 96 / 96 / 96 of 96 |
+| Qwen3-8B | 3.30 | **2.33** | 1.4x [1.3, 1.6] | 0.01 / 0.08 | 0.01 / 0.08 | 96 / 96 / 96 |
+| Qwen2.5-7B (new) | 3.18 | **1.65** | 1.9x [1.5, 2.4] | 0.00 / 0.06 | 0.00 / **0.40** | 96 / 96 / 96 |
+| Mistral-7B v0.3 (new) | 1.41 | **1.13** | 1.25x [1.1, 1.5] | 0.02 / 0.10 | 0.10 / **1.33** | 92 / 93 / **91** |
+
+- **Text: better than INT4 on all four models,** two of them calibrated with the one command and never tried before.
+- **Facts: not better, and sometimes one is hit hard.** The typical fact is as good as INT4's; the averages come from single lookups.
+  Mistral request 41 went from 0.00 with INT4 to 42.7 and its answer was lost, request 83 from 0.00 to 13.6 (still right); Qwen2.5
+  request 13 from 0.8 to 18.2 (still right). Mistral's other lost answer (61) is one stock gets wrong too.
+  Which tiers those blocks had was not recorded. A fact's blocks at INT2 is the likely cause, not a proven one.
+
+**GSM8K, all 1,319 questions, ~4K-token prompts.** No loss visible, to about 1 point either way.
+
+| | stock | INT4 | 3.5 live | 3 live | 3.5 live - stock, 90% interval |
+|---|---:|---:|---:|---:|---:|
+| Llama-3.1-8B | 78.8% | 78.2% | 78.2% | 77.9% | -0.6 +- 1.0 points |
+| Qwen3-8B | 90.1% | 89.8% | 90.4% | 90.6% | +0.3 +- 0.7 points |
+
+**3 bits is not safe yet.** Each model lost one fact that stock and INT4 get right (Llama request 19; Qwen3 request 12, KL 0.01 to 213).
+On text it ties with INT4 on Llama (1.11x [0.94, 1.31]) and is worse on Qwen3 (0.65x [0.54, 0.79]).
+
+**Speed per user,** 8K in / 256 out, medians:
+
+| | users | stock | INT4 | 3.5 live |
+|---|---:|---:|---:|---:|
+| Llama: first token / per token (ms) | 16 | 4,876 / 12.4 | 1,131 / 22.0 | 1,375 / 21.2 |
+| | 32 | 12,741 / 12.4 | 2,751 / 31.6 | 2,347 / **35.7** |
+| Llama: tok/s | 16, 32 | 454, 464 | 604, 661 | 600, 641 |
+| Qwen3: first token / per token (ms) | 16 | 5,565 / 13.8 | 1,388 / 22.5 | 1,400 / 22.7 |
+| | 32 | 17,056 / 13.8 | 7,057 / 30.3 | 3,149 / **33.6** |
+| Qwen3: tok/s | 16, 32 | 384, 389 | 572, 594 | 568, 603 |
+
+- Against INT4: the same at 16 users apart from Llama's first token (22% later). At 32 users the first token comes sooner and each
+  later token 11-13% slower; the slowest 1% are 34% slower (44.5 against 33.2 ms on Llama, 42.9 against 31.9 on Qwen3). End to end is
+  within about 6% either way.
+- Against stock: 1.3-1.55x throughput and the first token 3.5-5.4x sooner, but each later token takes 1.6-2.9x as long.
+
+**Throughput of the new models** (x stock):
+
+| | 1K / 1K: INT4 | 1K / 1K: 3.5 live | 8K / 1K: INT4 | 8K / 1K: 3.5 live |
+|---|---:|---:|---:|---:|
+| Mistral-7B | 1.53x | **1.72x** | 1.74x | 1.71x |
+| Qwen2.5-7B | 1.23x | **1.31x** | 1.14x | 1.12x |
+
+Qwen2.5 gains less because its KV per token is less than half as large: stock already holds 150K tokens in 8 GiB, against 66K.
+
 ## Current numbers: 3.5 bits with live scores, two models, up to 32K prompts (2026-12-27)
 
 `ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. One H100, 8 GiB of KV (16 GiB at 32K), same memory for every column, one run

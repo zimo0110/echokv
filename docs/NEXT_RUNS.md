@@ -15,8 +15,12 @@ pip install modal numpy torch
 modal token new                                                 # your own account
 ```
 
-Keep the terminal open: results land in `results/echokv_gpu/<run>/` when a run ends. If it closes, the run goes on (`--detach`) and the
-first lines it printed say how to fetch the results. Leave a few seconds between two starts: the folder is named after the time.
+The command returns once the run has started, and the run goes on if the laptop sleeps (keep it awake while the weights download). When
+the run shows as finished on modal.com, fetch it with the `modal volume get` command printed at the start. Leave half a minute between two
+starts: the folder is named after the time.
+
+**Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
+the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
 ## 1. Llama-3.1-8B: GPU tests, speed per user, math, 3 bits (~40 min, ~$2.70)
 

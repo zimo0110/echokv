@@ -58,6 +58,8 @@ How it stays safe on models nobody has tried:
   of quiet ones, and on Qwen3-8B live scores did worse than the table alone.
 - **A measurement can raise a block without limit but lower it only to half the table's score.** It says what the prompt's last queries
   read; the answer may still need something else.
+- **A prompt's blocks wait for their measurement at INT4 or better** (`ChunkPool.hold`, about 4 steps). Precision given up cannot come
+  back. Before this, the table alone wrote about a third of a prompt at INT2, and the measurement came too late to save a fact.
 - **The calibration checks itself.** Every sample text is scored by a calibration that never saw it. The table's `safe_bits` is the
   lowest of 3.5, 3.75 and 4 bits from which on no text did worse than INT4; if there is none it says so: use plain INT4.
   The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.

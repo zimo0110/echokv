@@ -25,8 +25,9 @@ first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
 
 - **What it gives:** 11% more room than INT4, and an output closer to the original.
 - **What is not shown:** better answers than INT4's, which are already good. 3 bits is not safe yet.
+- **Known weak spot:** at 3.5 bits Mistral-7B lost 1 of 96 facts that INT4 keeps. The cause is found and fixed; the fix still has to be confirmed on a GPU.
 - **Limits of these numbers:** one run each, some from different sessions, random-token prompts for speed, a small cache on purpose,
-  two 8B models. At 32K prompts the speed equals INT4's. Speed per user under load has not been measured with live scores.
+  four 7-8B models (all in RESULTS.md). At 32K prompts the speed equals INT4's. With 32 users each token after the first takes 11-13% longer than with INT4.
 
 The paper drafts in this repo (`paper/`, `PAPER_DRAFT.md`) describe an older version, and their main
 accuracy claim did not hold up when repeated. Use the documents below instead.
@@ -38,7 +39,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |
-| [LOGS/](LOGS/) | work log per session; the latest is `session_20261227_20.md` |
+| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_22.md` |
 
 ## Run the GPU validation
 

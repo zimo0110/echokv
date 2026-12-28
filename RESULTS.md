@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-12-27.
+Last updated: 2026-12-28.
 
 ## TL;DR
 
@@ -48,6 +48,30 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## Why single facts were lost, and the fix (2026-12-28, laptop only: not on a GPU yet)
+
+**Cause.** A prompt's blocks were written at the tier the table alone gives, often INT2, and the live score arrived three steps later.
+Precision given up cannot come back, so live scores hardly mattered for a prompt's own blocks. Mistral lookup 41: the answer sits in block 89 of 128.
+The live score ranks it 1st to 4th of 128 in layers 16-23, but it had already been written at INT2 in five of them. INT2 in those 8 layers alone loses the answer.
+
+**Fix.** A prompt's blocks stay at INT4 or better until they are measured (`ChunkPool.hold`). Same average bits.
+
+Real weights, real `ChunkPool`, 8K prompts, one layer at a time on a Mac (`results/live_score_sim/facts/`). KL to the exact cache x 1000, mean:
+
+| | INT4 | 3.5: before | 3.5: **with hold** | 3: before | 3: with hold |
+|---|---:|---:|---:|---:|---:|
+| Mistral-7B, 10 facts (the worst of the H100 run among them) | 1.61 | 6.52 | **1.35** | 2.41 | 1.37 |
+| - lookup 41 | 0.06 | 9.86 | **0.12** | 14.08 | 0.08 |
+| Qwen2.5-7B, 7 facts (the same) | 0.39 | 2.58 | **0.16** | 4.19 | 0.48 |
+| - lookup 13 | 1.5 | 17.2 (H100: 18.2) | **0.8** | 21.8, wrong | 3.2 |
+| Mistral-7B, 16 texts | 1.13 | 1.51 | **0.98** | 2.96 | 1.61 |
+| Qwen2.5-7B, 12 texts | 2.16 | 2.25 | **1.84** | 4.32 | 3.88 |
+
+- Before / with hold on text at 3.5 bits: 1.53x [1.32, 1.78] (Mistral), 1.22x [1.13, 1.31] (Qwen2.5) less damage.
+- **3 bits still does 1.4-1.8x more damage than INT4 on text.** It is not ready, even with the facts back.
+- Not a copy of the H100 test: the order of requests differs, and generated tokens stay exact here, which flatters INT4 (on the H100 "before" beat it on text).
+  Lookup 41 lost its answer there and here only comes close to it. Speed was not measured.
+
 ## Four models, speed per user, full GSM8K and 3 bits (2026-12-27, branch `runs-20261227`)
 
 The runs of `docs/NEXT_RUNS.md`. One H100 per run, 8 GiB of KV, same memory for every column, one run per number. All GPU tests pass
@@ -66,7 +90,7 @@ The runs of `docs/NEXT_RUNS.md`. One H100 per run, 8 GiB of KV, same memory for 
 - **Facts: not better, and sometimes one is hit hard.** The typical fact is as good as INT4's; the averages come from single lookups.
   Mistral request 41 went from 0.00 with INT4 to 42.7 and its answer was lost, request 83 from 0.00 to 13.6 (still right); Qwen2.5
   request 13 from 0.8 to 18.2 (still right). Mistral's other lost answer (61) is one stock gets wrong too.
-  Which tiers those blocks had was not recorded. A fact's blocks at INT2 is the likely cause, not a proven one.
+  Cause and fix: the section above.
 
 **GSM8K, all 1,319 questions, ~4K-token prompts.** No loss visible, to about 1 point either way.
 

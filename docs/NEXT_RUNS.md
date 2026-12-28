@@ -22,6 +22,28 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
+## Do this first: check the lost-fact fix (~$3)
+
+Single facts were lost because a prompt's blocks were written at INT2 before the live score arrived. They now wait at INT4 or better
+(`ChunkPool.hold`). It was tested on a laptop with the real weights and the real pool code (RESULTS.md, first section), **not on a GPU yet**.
+
+```
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup check out8k tasks" --hours 0.6 \
+  --settings "MODEL=unsloth/mistral-7b-instruct-v0.3; CONFIGS=echokv-int4 echokv-3.5bit-live-auto; TASKS=stock echokv-int4 echokv-3.5bit-live-auto echokv-3bit-live-auto; TASK_ARGS=--gsm8k 0 --retrieval 48 --passages 32"
+```
+
+About 30 seconds after the first has started:
+
+```
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup tasks" --hours 0.4 \
+  --settings "MODEL=Qwen/Qwen3-8B; TASKS=stock echokv-int4 echokv-3.5bit-live-auto echokv-3bit-live-auto; TASK_ARGS=--gsm8k 0 --retrieval 48 --passages 32"
+```
+
+- **Good:** Mistral right on lookup 41 again (KL x 1000 below 1; it was 42.7), lookup drift no worse than INT4's, text drift no worse than
+  before (1.13), 8K / 1K speed within 3% of INT4's (it was 1.71x stock, INT4 1.74x). Qwen3 at 3 bits right on needle 12 (it was 213).
+- **Bad:** GPU tests fail, or text drift goes above INT4's (1.41).
+- 3 bits is there to see whether the lost facts come back. On text it is expected to stay worse than INT4, so not a setting to recommend.
+
 ## 1. Llama-3.1-8B: GPU tests, speed per user, math, 3 bits (~40 min, ~$2.70)
 
 ```

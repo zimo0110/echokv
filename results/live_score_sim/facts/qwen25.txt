@@ -1,0 +1,15 @@
+table 3.5 average bits 3.483
+live before 3.5 average bits 3.483
+live + hold 3.5 average bits 3.483
+table 3.0 average bits 2.988
+live before 3.0 average bits 2.989
+live + hold 3.0 average bits 2.988
+KL x 1000               INT4         table @3.5   live before @3.5   live + hold @3.5           table @3     live before @3     live + hold @3
+needle   2       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right
+lookup   5       0.729  right       0.289  right       0.019  right       0.095  right       3.492  right       0.278  right       0.016  right
+lookup   9       0.134  right       0.321  right       0.565  right       0.068  right       7.010  right       7.011  right       0.015  right
+lookup  13       1.509  right      25.969  WRONG      17.190  right       0.838  right      37.006  WRONG      21.827  WRONG       3.246  right
+needle  20       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right       0.000  right
+lookup  51       0.168  right       0.152  right       0.192  right       0.001  right       0.113  right       0.178  right       0.004  right
+lookup  67       0.195  right       0.131  right       0.095  right       0.087  right       0.054  right       0.018  right       0.088  right
+mean            0.391              3.837              2.580              0.156              6.811              4.188              0.481       

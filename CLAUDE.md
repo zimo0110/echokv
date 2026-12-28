@@ -7,7 +7,7 @@ vLLM 0.32.0 with no fork.
 **Goal: something that really works in vLLM, not paper numbers.** Decide technical questions by
 measuring, and compare against stock vLLM.
 
-Status below is as of 2026-12-27.
+Status below is as of 2026-12-28.
 Update this file when a new round lands. Full numbers live in [RESULTS.md](RESULTS.md).
 
 ## Where things stand
@@ -34,7 +34,7 @@ Update this file when a new round lands. Full numbers live in [RESULTS.md](RESUL
 
 `ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. The table sets how much a request's blocks are worth; what its prompt's last 8
 queries read decides which of them matter (`live.py`, `kernels/score.py`, `ChunkPool.relative`), down to half the table's score at
-most (`pool.FLOOR`). Tables are shipped for Llama-3.1-8B-Instruct and Qwen3-8B; another model needs one command
+most (`pool.FLOOR`). Tables are shipped for Llama-3.1-8B, Qwen3-8B, Mistral-7B v0.3 and Qwen2.5-7B; another model needs one command
 (`docs/ECHOKV_VLLM_PLUGIN.md`, "A new model").
 
 | | Llama-3.1-8B: INT4 | table | live | Qwen3-8B: INT4 | table | live |
@@ -52,6 +52,10 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
 - **Do not trust predictions from gradients alone** (`budget.py`, pool replays): they missed a flaw that made live scores worse than
   the table on Qwen. Real output KL on small models (`results/live_score_sim/real4.py`) did find it. Quality claims need
   `evaluation/serving/echokv_task_quality.py` on a GPU.
+- **Facts were lost because the live score came too late** (2026-12-28): blocks were already written at INT2. They now wait at INT4 or better
+  until measured (`ChunkPool.hold`). Tested with real weights on a laptop, **not on a GPU yet**: first item of NEXT_RUNS. To test a rule on
+  a real 7-8B model without a GPU: `results/live_score_sim/facts/` (about 35 s per 8K prompt, one layer in memory at a time).
+- Four models now (Mistral-7B, Qwen2.5-7B calibrated with the one command); full GSM8K within 1 point of stock. 3 bits is not safe.
 - Next: [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md), GPU runs with commands and prices, and what is left to build.
 
 ### The fixed table alone (2026-12-27)

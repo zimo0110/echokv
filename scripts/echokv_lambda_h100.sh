@@ -115,10 +115,11 @@ unit_tests() {  # independent parts, side by side
   return $ok
 }
 e2e_tests() {  # separate small engines side by side; correctness only, nothing is timed
-  local pids=() names=(live replay matches full_eager full_graphs policy priced_eager priced_graphs) ok=0 i
+  local pids=() names=(live replay matches full_eager full_graphs policy priced_eager priced_graphs scores_eager scores_graphs) ok=0 i
   local tests=(test_live_mixed_tiers_in_vllm test_decode_steps_replay_cuda_graphs test_cuda_graph_decode_matches_eager
     'test_full_cache_shrinks_old_blocks_in_vllm[False]' 'test_full_cache_shrinks_old_blocks_in_vllm[True]' test_policy_picks_shrinks_in_vllm
-    'test_priced_tiers_at_a_fractional_budget_in_vllm[False]' 'test_priced_tiers_at_a_fractional_budget_in_vllm[True]')
+    'test_priced_tiers_at_a_fractional_budget_in_vllm[False]' 'test_priced_tiers_at_a_fractional_budget_in_vllm[True]'
+    'test_live_scores_in_vllm[False]' 'test_live_scores_in_vllm[True]')
   for i in "${!tests[@]}"; do
     ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_vllm_e2e.py::${tests[$i]}" \
       > "$OUT/e2e_${names[$i]}.txt" 2>&1 & pids+=($!)

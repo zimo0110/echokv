@@ -44,13 +44,16 @@ class Probe:
 class LiveScores:
     def __init__(self, impls, block_size: int, interval: int, reduce, check: bool = False) -> None:
         self.impls, self.bs, self.interval, self.reduce = impls, block_size, interval, reduce
-        self.pool = impls[0].store.pool
         self.probes: list[Probe] = []  # stashed by the last step
         self.pending: deque = deque()  # (build, event, energies on their way to the host, probe)
         self.build = 0
         self.steps = 0
         self.check = check  # that stashed outputs are what the stashed queries get from the blocks listed
         self.done = 0  # entries measured (tests, control.get_state)
+
+    @property
+    def pool(self):
+        return self.impls[0].store.pool  # not kept: vLLM frees the cache it profiles memory with
 
     def pick(self, cm, qsl, lens, prefill, prefill_reqs) -> np.ndarray | None:
         """Choose this step's rows ``[ROWS]``, or None. Call after the pool knows the step's new blocks."""

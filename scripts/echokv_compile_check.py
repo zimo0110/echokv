@@ -21,7 +21,7 @@ sys.path[:0] = [os.path.join(os.path.dirname(__file__), ".."), os.path.dirname(_
 import torch  # noqa: E402
 
 from echokv_offline_gpu import analyze, offline  # noqa: E402
-from echokv_vllm.kernels import decode, prefill, shrink, tune, write  # noqa: E402
+from echokv_vllm.kernels import decode, prefill, score, shrink, tune, write  # noqa: E402
 from echokv_vllm.tiered_cache import TieredKVCache, TieredLayout, new_stores  # noqa: E402
 
 H, HQ, D, BS = 8, 32, 128, 64
@@ -68,6 +68,11 @@ def main() -> None:
         shrink._apply_triton(store, rows.view(-1)[1:17].view(4, 4))  # rows at another alignment
     show("", c[:-2])
     assert c[-1][2] is c[-3][2] and c[-2][2] is c[-4][2], "the shrink kernels compile again for some row alignments"
+    with offline(args.arch) as c:
+        for nq in (8, 1):  # live scores: prompts, generating requests
+            q, ids = torch.zeros(4 * nq, HQ, D, dtype=DT), torch.zeros(4, 16, dtype=torch.long)
+            score._launch(store, q, q, torch.zeros(4, 16, H, nq * HQ // H, 4), ids, ids[:, 0], ids[:, 0:1].expand(4, nq).contiguous(), D**-0.5)
+    show("", c)
     for only_int4 in (True, False):
         store = make_store(4, only_int4)
         for i, cfg in enumerate(tune.CANDIDATES):

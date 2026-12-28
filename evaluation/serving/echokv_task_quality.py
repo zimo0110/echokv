@@ -5,7 +5,8 @@ so blocks are chosen, shrunk and reused all the time, as in a busy server. Three
 
   gsm8k      grade-school math with long worked-example prompts (different examples for every question),
              greedy, scored on the final number. Exercises prefill, decode and shrinking together.
-  retrieval  needle and lookup prompts (evaluation/quality_contract/model.py): answers must match exactly.
+  retrieval  needle and lookup prompts (evaluation/quality_contract/model.py), made to generate the right answer:
+             it counts if every token of it was the most likely one, i.e. greedy decoding gives exactly it. Also drift, below.
   drift      real text: vLLM is made to generate the true continuation of a long passage (echokv_force.py), one
              token per step, and KL(stock || config) of its predictions is averaged. From the top 20 tokens;
              the rest counts as one. Prompt logprobs would not do: a prompt chunk reads its own tokens exactly.
@@ -106,6 +107,7 @@ def child(args) -> None:
             res[name]["cache"] = {
                 "avg_bits_now": st["avg_bits_now"], "price": st["price"], "pool_free": st["pool_free"], "pool_size": st["pool_size"],
                 **{k: sum(x[k] for x in st["layers"]) for k in ("squeezed_blocks", "demoted_blocks", "downgraded_blocks")},
+                "live_scores": st["live_scores"], "blocks_measured": st["blocks_measured"],
                 "blocks_now": {b: sum(x["blocks_now"][b] for x in st["layers"]) for b in ("2", "4", "8")},
             }
             llm.apply_model(control.reset_counters)
@@ -133,23 +135,24 @@ def child(args) -> None:
         done = {i: o for (i, _), o in zip(order, outs)}
         return [done[i] for i in range(len(jobs))]
 
+    def forced_top(data):
+        """Make vLLM generate ``text`` after ``prompt``; its top log-probabilities at every token."""
+        outs = under_load([(p, SamplingParams(temperature=0, max_tokens=len(a), logprobs=TOP, ignore_eos=True, detokenize=False,
+                                              extra_args={"force": a, "start": len(p)})) for p, a in data])
+        for o, (_, a) in zip(outs, data):
+            assert list(o.outputs[0].token_ids) == a, "vLLM did not generate the forced text"
+        return [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs]
+
     if args.retrieval:
         data = retrieval_prompts(tok, args.retrieval, args.context)
-        outs = under_load([(p, SamplingParams(temperature=0, max_tokens=len(a), ignore_eos=True)) for p, a in data])
-        right = [list(o.outputs[0].token_ids) == a for o, (_, a) in zip(outs, data)]
-        res["retrieval"] = {"accuracy": float(np.mean(right)), "right": right}
+        top = forced_top(data)
+        right = [all(max(d, key=d.get) == t for d, t in zip(x, a)) for x, (_, a) in zip(top, data)]
+        res["retrieval"] = {"accuracy": float(np.mean(right)), "right": right, "top": top, "tokens": [a for _, a in data]}
         state("retrieval")
     if args.passages:
-        n, jobs = args.context - args.forced, []
-        texts = passages(tok, args.passages, args.context)
-        for p in texts:
-            jobs.append((p[:n], SamplingParams(temperature=0, max_tokens=args.forced, logprobs=TOP, ignore_eos=True, detokenize=False,
-                                               extra_args={"force": p[n:], "start": n})))
-        outs = under_load(jobs)
-        for o, p in zip(outs, texts):
-            assert list(o.outputs[0].token_ids) == p[n:], "vLLM did not generate the forced text"
-        res["drift"] = {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs],
-                        "tokens": [p[n:] for p in texts]}
+        n = args.context - args.forced
+        data = [(p[:n], p[n:]) for p in passages(tok, args.passages, args.context)]
+        res["drift"] = {"top": forced_top(data), "tokens": [t for _, t in data]}
         state("drift")
     with open(args.child_out, "w") as f:
         json.dump(res, f)
@@ -164,20 +167,21 @@ def kl(ref: dict, new: dict) -> float:
 
 
 def add_drift(results: dict) -> None:
-    ref = results["stock"]["drift"]
-    for r in results.values():
-        if "drift" not in r:
-            continue
-        r["drift"]["kl"] = [float(np.mean([kl(a, b) for a, b in zip(x, y)])) for x, y in zip(ref["top"], r["drift"]["top"])]
-        r["drift"]["nll"] = [-float(np.mean([d[str(t)] for d, t in zip(x, y)])) for x, y in zip(r["drift"]["top"], ref["tokens"])]
-    for r in results.values():
-        r.get("drift", {}).pop("top", None)
-        r.get("drift", {}).pop("tokens", None)
+    for part in ("retrieval", "drift"):
+        ref = results["stock"].get(part)
+        for r in results.values():
+            if ref and part in r:
+                x = r[part]
+                x["kl"] = [float(np.mean([kl(a, b) for a, b in zip(s, t)])) for s, t in zip(ref["top"], x["top"])]
+                x["nll"] = [-float(np.mean([d[str(t)] for d, t in zip(s, u)])) for s, u in zip(x["top"], ref["tokens"])]
+        for r in results.values():
+            r.get(part, {}).pop("top", None)
+            r.get(part, {}).pop("tokens", None)
 
 
 def report(results: dict) -> str:
-    out = ["| config | KV tokens | GSM8K | right where stock is wrong / wrong where right | retrieval | drift, KL x 1000 | extra loss, nats | GSM8K req/s | bits in the full cache |",
-           "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| config | KV tokens | GSM8K | right where stock is wrong / wrong where right | retrieval | its drift: needle / lookup | drift, KL x 1000 | extra loss, nats | GSM8K req/s | bits in the full cache |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     ref = results.get("stock", {})
     for name, r in results.items():
         if "error" in r:
@@ -192,6 +196,7 @@ def report(results: dict) -> str:
         else:
             cell.append("")
         cell.append(f"{sum(q['right'])} of {len(q['right'])}" if q else "")
+        cell.append(" / ".join(f"{np.mean(q['kl'][i::2]) * 1e3:.2f}" for i in (0, 1)) if q and "kl" in q else "")
         if d and "kl" in d:
             x = np.array(d["kl"]) * 1e3
             dn = np.array(d["nll"]) - np.array(ref["drift"]["nll"])
@@ -242,7 +247,7 @@ def main() -> None:
         with open(tmp) as f:
             results[name] = json.load(f)
         os.remove(tmp)
-    if "drift" in results.get("stock", {}):
+    if "error" not in results.get("stock", {"error": 1}):
         add_drift(results)
     with open(args.out, "w") as f:
         json.dump({"args": vars(args), "results": results}, f)

@@ -12,8 +12,8 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
                             and 8 (the controller picks a tier per layer), "generic" for others
     ECHOKV_LIVE             1 to let the running requests' own queries correct that table, block by
                             block (live.py). Needs a calibrated table, i.e. not "generic"
-    ECHOKV_LIVE_INTERVAL    steps between measurements of generating requests (default 64; 0:
-                            never); every prompt is measured when it is read
+    ECHOKV_LIVE_INTERVAL    steps between measurements of generating requests, which costs ~3% of the
+                            speed (default 0: never); every prompt is measured once it has been read
     ECHOKV_INIT_BITS        starting tier for every layer (default: highest tier
                             the budget gives every block, i.e. 8, 4, 4, 2 for
                             budgets 8, 6, 4, 2)
@@ -61,7 +61,7 @@ class EchoKVConfig:
     scores: str = "generic"  # what blocks are worth when memory runs out
     priced: bool = False  # ... and also when they open, instead of the controller's tier
     live: bool = False  # ... corrected by measuring
-    live_interval: int = 64
+    live_interval: int = 0
 
 
 def _get(name: str, default, cast):
@@ -106,7 +106,7 @@ def load_config() -> EchoKVConfig:
         scores=scores or "generic",
         priced=scores is not None,
         live=_get("ECHOKV_LIVE", "0", str) == "1",
-        live_interval=_get("ECHOKV_LIVE_INTERVAL", 64, int),
+        live_interval=_get("ECHOKV_LIVE_INTERVAL", 0, int),
     )
     if cfg.live and not cfg.priced:
         raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")

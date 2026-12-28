@@ -196,17 +196,17 @@ def scorer(bs, interval, n=16):
 def test_pick_takes_prompt_ends_and_generating_requests():
     cm, qsl, lens, bs = probe_batch()
     s, _ = scorer(bs, interval=2)
-    prefill = [(1, 21, 20, 0)]
-    rows = s.pick(cm, qsl, lens, prefill, [1])  # step 1: prompts only
-    assert rows[:8].tolist() == list(range(13, 21)) and not rows[8:].any() and len(s.probes) == 1
+    rows = s.pick(cm, qsl, lens)  # step 1: prompts only
+    assert rows[:8].tolist() == list(range(13, 21)) and not rows[16:].any() and len(s.probes) == 1
     p = s.probes.pop()
-    assert p.table.tolist() == [[9, 1]] and p.lens.tolist() == [20] and p.pos.tolist() == [list(range(13, 21))]
-    rows = s.pick(cm, qsl, lens, prefill, [1])  # step 2: both
+    assert p.prompt and p.table.tolist() == [[9, 1], [5, 0]] and p.lens.tolist() == [20, 3]
+    assert p.pos[0].tolist() == list(range(13, 21)) and sorted(set(p.pos[1].tolist())) == [1, 2, 3]  # a short chunk too
+    rows = s.pick(cm, qsl, lens)  # step 2: both
     a, b = s.probes
-    assert (a.start, b.start) == (0, 8) and rows[8] == 0
+    assert (a.start, b.start) == (0, 16) and rows[16] == 0 and not b.prompt
     assert b.table.tolist() == [[7, 3, 11]] and b.pos.tolist() == [[41]] and b.step == 5
     s.probes = []
-    assert s.pick(cm, qsl, lens, [], []) is None
+    assert s.pick(cm, np.array([0, 1, 1, 1, 1]), np.array([41, 0, 0, 0])) is None
 
 
 def test_results_arrive_two_builds_later_without_unfinished_blocks(monkeypatch):
@@ -215,14 +215,32 @@ def test_results_arrive_two_builds_later_without_unfinished_blocks(monkeypatch):
     monkeypatch.setattr(live, "block_energy", lambda st, q, o, table, lens, pos, scale: table[None, None].float().expand(1, 2, -1, -1))
     cm, qsl, lens, bs = probe_batch()
     s, pool = scorer(bs, interval=1)
-    s.pick(cm, qsl, lens, [(1, 21, 20, 0)], [1])
-    s.run()
-    s.run()
+    s.pick(cm, qsl, lens)
+    nothing = (cm, np.array([0, 1, 2, 3, 3]), np.array([42, 21, 4, 0]))  # all three generate now
+    s.run(*nothing)
+    s.run(*nothing)
     assert not pool.got
-    s.run()
+    s.run(*nothing)
     (b1, e1, w1, step), (b2, e2, w2, _) = pool.got
     assert b1.tolist() == [9] and w1.tolist() == [8] and e1[0, 0].tolist() == [9] and step == 5  # block 1 holds 4 of 16
-    assert b2.tolist() == [7, 3] and w2.tolist() == [1, 1] and s.done == 2
+    assert b2.tolist() == [7, 3] and w2.tolist() == [1, 1] and s.done == 3
+
+
+def test_a_prompt_counts_only_once_it_has_been_read(monkeypatch):
+    """The end of its first chunk knows nothing of the question at the end of the prompt."""
+    from echokv_vllm import live
+
+    monkeypatch.setattr(live, "block_energy", lambda st, q, o, table, lens, pos, scale: table[None, None].float().expand(1, 2, -1, -1))
+    cm, qsl, lens, bs = probe_batch()
+    for more in (True, False):
+        s, pool = scorer(bs, interval=0)
+        s.pick(cm, qsl, lens)
+        after = (cm, np.array([0, 1, 11 if more else 2, 12 if more else 3, 12 if more else 3]), np.array([42, 30 if more else 21, 4, 0]))
+        for _ in range(3):
+            s.run(*after)
+            s.probes = []
+        assert [b.tolist() for b, *_ in pool.got] == ([[]] if more else [[9]]), more
+        assert s.done == (1 if more else 2)
 
 
 def test_more_generating_requests_than_rows_take_turns(monkeypatch):
@@ -233,7 +251,7 @@ def test_more_generating_requests_than_rows_take_turns(monkeypatch):
     n = 600
     seen = set()
     for _ in range(3):
-        s.pick(None, np.arange(n + 1), np.full(n, 16), [], [])
+        s.pick(None, np.arange(n + 1), np.full(n, 16))
         p = s.probes.pop()
         assert len(p.lens) == live.ROWS
         seen |= set(p.table[:, 0].tolist())
@@ -246,6 +264,6 @@ def test_long_contexts_stay_within_the_work_bound(monkeypatch):
     monkeypatch.setattr(live, "block_rows", lambda cm, bs, reqs, blocks: np.zeros((reqs.size, blocks.max()), np.int64))
     s, _ = scorer(64, interval=1)
     lens = np.full(20, 128_000)
-    s.pick(None, np.arange(21) * 100, lens, [(i * 100, (i + 1) * 100, 128_000, 0) for i in range(20)], list(range(20)))
+    s.pick(None, np.arange(21) * 100, lens)
     p = s.probes[0]
     assert 0 < p.table.size * live.PROMPT_ROWS <= live.MAX_WORK

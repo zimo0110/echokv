@@ -434,7 +434,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             if self._measure is not None:
                 self._run_canary()  # before this step's plan moves the K_ref ring
             if self._live is not None:
-                self._live.run()  # before this step moves or overwrites any block
+                self._live.run(cm, qsl, lens)  # before this step moves or overwrites any block
             if not dummy:
                 self._step += 1
                 if self._step % self.cfg.canary_interval == 0 and not self.cfg.priced:
@@ -457,7 +457,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                         pool.quote()
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
                 if self._live is not None:
-                    rows = self._live.pick(cm, qsl, lens, prefill, prefill_reqs)
+                    rows = self._live.pick(cm, qsl, lens)
                     if rows is not None:
                         canary, fire = rows, True
             write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live)

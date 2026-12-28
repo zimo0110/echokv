@@ -2,8 +2,10 @@
 
 A step's attention keeps a copy (``stash``) of a few query rows and their outputs:
 
-* the last ``PROMPT_ROWS`` rows of every prompt chunk: they read the prompt the way its answer will. (On the
-  1B model these beat the last query alone and 128 trailing ones, evaluation/quality_contract.)
+* the last ``PROMPT_ROWS`` rows of every prompt: they read it the way its answer will. (On the 1B model
+  these did better than the last query alone and than 128 trailing ones.) A prompt read in several chunks
+  counts at its last one only: before that, its question may not have been seen, and blocks that nothing
+  has asked for yet would look useless. Whether a chunk was the last shows in the next batch.
 * every ``interval`` steps (0: never), the current query of every generating request.
 
 The next build launches kernels/score.py on them, before anything else touches the cache. The builds after
@@ -39,6 +41,7 @@ class Probe:
     lens: np.ndarray  # [entries] tokens in the cache
     pos: np.ndarray  # [entries, rows] tokens each row sees
     step: int
+    prompt: bool
 
 
 class LiveScores:
@@ -55,16 +58,17 @@ class LiveScores:
     def pool(self):
         return self.impls[0].store.pool  # not kept: vLLM frees the cache it profiles memory with
 
-    def pick(self, cm, qsl, lens, prefill, prefill_reqs) -> np.ndarray | None:
+    def pick(self, cm, qsl, lens) -> np.ndarray | None:
         """Choose this step's rows ``[ROWS]``, or None. Call after the pool knows the step's new blocks."""
         self.steps += 1
         rows, used = np.zeros(ROWS, dtype=np.int64), 0
-        groups = []
-        if prefill:
-            ends = np.array([(max(qs, qe - PROMPT_ROWS), qe - 1) for qs, qe, _, _ in prefill])
-            groups.append((np.array(prefill_reqs), np.linspace(ends[:, 0], ends[:, 1], PROMPT_ROWS, axis=1)))
+        qlen, groups = np.diff(qsl), []
+        chunks = np.flatnonzero((qlen > 1) & (lens > 0))
+        if chunks.size:
+            end = qsl[chunks + 1]
+            groups.append((chunks, np.linspace(np.maximum(qsl[chunks], end - PROMPT_ROWS), end - 1, PROMPT_ROWS, axis=1)))
         if self.interval and self.steps % self.interval == 0:
-            one = np.flatnonzero((np.diff(qsl) == 1) & (lens > 0))
+            one = np.flatnonzero((qlen == 1) & (lens > 0))
             one = np.roll(one, -(self.steps // self.interval) * ROWS)  # more requests than rows: take turns
             groups.append((one, qsl[one][:, None]))
         for reqs, at in groups:
@@ -79,39 +83,49 @@ class LiveScores:
                 continue
             rows[used : used + n * nq] = at[:n].reshape(-1)
             pos = lens[reqs[:n]][:, None] - (qsl[reqs[:n] + 1][:, None] - at[:n]) + 1
-            self.probes.append(Probe(used, table, lens[reqs[:n]], pos, self.pool.shared.planner.step))
+            self.probes.append(Probe(used, table, lens[reqs[:n]], pos, self.pool.shared.planner.step, nq > 1))
             used += n * nq
         return rows if used else None
 
-    def run(self) -> None:
+    def _finished(self, p: Probe, cm, qsl, lens) -> np.ndarray:
+        """Entries of ``p`` that are not still reading their prompt in the batch being built."""
+        more = np.flatnonzero((np.diff(qsl) > 1) & (lens > 0))
+        held = block_rows(cm, self.bs, more, -(-lens[more] // self.bs)) if p.prompt and more.size else None
+        last = p.table[np.arange(len(p.lens)), (p.lens - 1) // self.bs]  # never shared: just written
+        return np.ones(len(last), dtype=bool) if held is None else ~np.isin(last, held)
+
+    def run(self, cm, qsl, lens) -> None:
         """At the start of a build: measure what the last step stashed, take in what has arrived."""
         self.build += 1
         probes, self.probes = self.probes, []
         for p in probes:
+            done = self._finished(p, cm, qsl, lens)
+            if not done.any():
+                continue
             with record_function("echokv.live_scores"):
                 e, nq = p.pos.shape
                 dev = self.impls[0].stash.device
                 flat = to_device(torch.from_numpy(np.concatenate([x.reshape(-1) for x in (p.table, p.lens, p.pos)])), dev)
-                table, lens, pos = flat.split([p.table.size, e, p.pos.size])
+                table, n_dev, pos = flat.split([p.table.size, e, p.pos.size])
                 part = slice(p.start, p.start + e * nq)
                 if self.check and nq == 1:
-                    self._check(part, table.view(e, -1), lens)
+                    self._check(part, table.view(e, -1), n_dev)
                 energy = self.reduce(block_energy(
                     [i.store for i in self.impls], [i.stash[part] for i in self.impls], [i.stash_out[part] for i in self.impls],
-                    table.view(e, -1), lens, pos.view(e, nq), self.impls[0].scale,
+                    table.view(e, -1), n_dev, pos.view(e, nq), self.impls[0].scale,
                 ))
                 host, event = energy.to("cpu", non_blocking=True), None  # to pinned memory
                 if energy.is_cuda:
                     event = torch.cuda.Event()
                     event.record()
-            self.pending.append((self.build, event, host, p))
+            self.pending.append((self.build, event, host, p, done))
         while self.pending and self.pending[0][0] + DELAY <= self.build:
-            _, event, host, p = self.pending.popleft()
+            _, event, host, p, done = self.pending.popleft()
             if event is not None:
                 event.synchronize()
-            full = np.arange(p.table.shape[1]) < (p.lens // self.bs)[:, None]  # a block still being written changes
+            full = np.arange(p.table.shape[1]) < (p.lens // self.bs * done)[:, None]  # a block still being written changes
             self.pool.measured(p.table[full], host.numpy()[:, :, full], np.repeat(p.pos.shape[1], full.sum()), p.step)
-            self.done += len(p.lens)
+            self.done += int(done.sum())
 
     def _check(self, part, table, lens) -> None:
         for i in (self.impls[0], self.impls[-1]):

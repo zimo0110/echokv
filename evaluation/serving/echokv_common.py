@@ -20,9 +20,9 @@ CONFIGS = {
     # The same, corrected by measuring what the running requests' own queries read.
     **{f"echokv-{b}bit-live": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct", "ECHOKV_LIVE": "1"}
        for b in ("2.5", "3", "3.5", "4")},
-    # ... and only the prompts' queries, not those of generated tokens.
-    **{f"echokv-{b}bit-live-prompts": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct",
-                                       "ECHOKV_LIVE": "1", "ECHOKV_LIVE_INTERVAL": "0"} for b in ("3", "3.5")},
+    # ... and by the queries of generated tokens too, every 64 steps.
+    **{f"echokv-{b}bit-live-all": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "llama-3.1-8b-instruct",
+                                       "ECHOKV_LIVE": "1", "ECHOKV_LIVE_INTERVAL": "64"} for b in ("3", "3.5")},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
 

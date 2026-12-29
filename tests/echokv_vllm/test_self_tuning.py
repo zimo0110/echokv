@@ -377,7 +377,9 @@ def test_checks_change_nothing_for_clients(tmp_path):
         assert ties <= 3 and np.mean(moved) < 0.06 and max(moved) < 0.7
     for name in ("on", "cached"):
         assert res[name]["check"]["checks"] == 12 and res[name]["check"]["skipped"] == 0
-    assert res["cached"]["check"]["kl"] == pytest.approx(res["on"]["check"]["kl"], rel=0.1)
+    # Over 12 short answers rounding alone moves this mean by up to 14% (18% between two engines on an H100). A check that
+    # read the damaged blocks made it 46% smaller.
+    assert res["cached"]["check"]["kl"] == pytest.approx(res["on"]["check"]["kl"], rel=0.3)
     assert res["on"]["check"]["kl"] > 1e-3
 
 

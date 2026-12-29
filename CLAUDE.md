@@ -59,10 +59,10 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
 - **Being built: the server finds its own memory setting from a quality limit,** [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Steps 1 (live checks,
   `ECHOKV_CHECK_RATE`) and 2 (`control.set_bits` while running) work; their tests pass on an H100, no benchmark there yet. Step 3, connecting them, waits for the comparison
   with simpler formats (4-bit keys, 2-bit values).
-- **INT4 + CPU memory is the rival to beat** (H100, 2026-12-28, RESULTS.md first results section): with 12 GiB each it kept 88% of 40 dropped documents, 3.5 bits live 36% (7.2 s against 2.9 s).
-  Cause: INT8 copies filled the ring. Copies are now INT4 at most (`spare.BEST`); better on a laptop, **GPU rerun pending** (docs/NEXT_RUNS.md). 3.5 live wins on speed under load (8-13%) and drift
-  (0.08 against 0.36), not on right answers.
-- **Precision can come back** (`ECHOKV_HOST_GIB`, `spare.py`, `ChunkPool.grow`; 2026-12-28, works on an H100, costs about 40 ms per second question): shrinks leave a copy in CPU memory. Without it a cached document is mostly INT2
+- **INT4 + CPU memory is the recommended setting, live 3.5 bits the option** (H100, 2026-12-28, RESULTS.md first results section). Of 40 dropped documents INT4 kept 88% / 95% with 12 / 16 GiB, 3.5 live 60% / 80%
+  (36% before copies were capped at INT4, `spare.BEST`). 3.5 live wins on speed under load (8-13%) and drift (about 2x), not on right answers. Do not call it a clear win over INT4.
+  The code's default is unchanged (4-bit budget with the old controller).
+- **Precision can come back** (`ECHOKV_HOST_GIB`, `spare.py`, `ChunkPool.grow`; 2026-12-28, works on an H100, costs about 12 ms per second question): shrinks leave a copy in CPU memory. Without it a cached document is mostly INT2
   when a second question reads it, far worse than INT4 (Mistral-7B replay, KL x 1000 at 3.5 bits: 1.97, INT4 0.54, with copies 0.17). Use it whenever prefix caching is on.
 - Next: [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md), GPU runs with commands and prices, and what is left to build.
 

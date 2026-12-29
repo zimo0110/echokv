@@ -20,8 +20,13 @@ At 3.5 bits on average with live scores, one H100, the same cache memory for eve
 | drift from the full-precision model (KL x 1000) | 0 | 3.11 | **2.22** |
 | facts found in 8K prompts, both models | 96/96 | 96/96 | 96/96 |
 
-Use it with `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1`. Another model needs one calibration command
-first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
+**Start with INT4 and a prefix cache in CPU memory:** `ECHOKV_ENABLE=1 ECHOKV_FIXED_BITS=4 ECHOKV_HOST_GIB=16` (GiB per GPU; more keeps more documents). It works for any supported model without
+calibration: 3.2x the tokens of stock vLLM on the GPU, and second questions about documents the GPU had dropped were answered in 2.5 s instead of 9.1 s (40 documents of 8K tokens, Llama-3.1-8B, one H100).
+
+**The option, live 3.5 bits:** `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1 ECHOKV_HOST_GIB=16`. Another 11% of room, about 10% more speed under load and half of INT4's drift, but with
+the same CPU memory it keeps fewer dropped documents (80% against 95%). A new model needs one calibration command first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
+
+The table above and the list below are about live 3.5 bits.
 
 - **What it gives:** 11% more room than INT4, and an output closer to the original.
 - **What is not shown:** better answers than INT4's, which are already good. At 3 bits, text is no closer to the original than with INT4.
@@ -40,7 +45,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |
-| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_25.md` |
+| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_28.md` |
 
 ## Run the GPU validation
 

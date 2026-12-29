@@ -50,7 +50,7 @@ on one H200 (Modal substituted H200s for that run; see
 
 ## Against INT4 with the same CPU memory (2026-12-28, one H100, Llama-3.1-8B)
 
-The simple rival: everything at INT4, plus a CPU-memory tier for what the GPU drops. 8 GiB of KV on the GPU, 12 GiB of CPU memory, one run per number, `20261228_184018/`, commit `73c0c43`.
+The simple rival: everything at INT4, plus a CPU-memory tier for what the GPU drops. 8 GiB of KV on the GPU, 12 GiB of CPU memory, one run per number. First run: `20261228_184018/`, commit `73c0c43`.
 **INT4 won the test about documents the GPU has dropped.** EchoKV won on speed under load and on closeness to the original. No configuration gave a wrong answer.
 
 **40 documents of 8K tokens, more than the GPU holds;** then a second question about each, in random order, 8 at a time:
@@ -64,26 +64,31 @@ The simple rival: everything at INT4, plus a CPU-memory tier for what the GPU dr
 | 3.5 bits live + CPU memory | 7.2 s | 36% | 0.11 |
 
 - **Why 3.5 bits lost:** it stored INT8 copies of blocks on their way down, 29.1 GB in all against INT4's 17.8 GB, so older documents were pushed out: 31 lookups met a missing block, INT4's 4.
-- **Fixed since, not yet measured on a GPU:** copies are kept at INT4 at most (`spare.BEST`). The same test in small (laptop, Qwen2.5-0.5B, 20 documents of 512 tokens):
+- **Copies are now INT4 at most** (`spare.BEST`). The rerun, `20261228_200024/`, commit `81b2ad3`:
 
-  | CPU memory, relative to the GPU's | INT4 | 3.5 live, INT8 copies | **3.5 live, INT4 copies** |
+  | | tokens not read again | second questions, all 40 | KL x 1000 |
   |---|---:|---:|---:|
-  | 1.5x | 70% | 46% | 54% |
-  | 2x | 83% | - | 76%, no block missing |
+  | INT4, 12 GiB | **88%** | **3.1 s** | 0.26 |
+  | 3.5 live, 12 GiB | 60% (was 36%) | 5.6 s (was 7.2) | 0.10 |
+  | INT4, 16 GiB | **95%** | **2.5 s** | 0.30 |
+  | 3.5 live, 16 GiB | 80% | 3.8 s | 0.11 |
 
-  EchoKV still needs somewhat more CPU memory for the same documents, because blocks at INT2 on the GPU also have a copy on the host.
-- **What the smaller copies cost in accuracy is open.** Nothing in the Mistral-7B replay below: KL x 1000 of second answers 0.17 at 3.5 bits (0.23 with INT8 copies) and 0.16 at 3 (0.26), INT4 0.54.
-  But on Qwen2.5-0.5B in real vLLM (3 bits, made-up score table) the lead over INT4 is gone: 5.9 (3.9 with INT8 copies), INT4 6.2; dropped documents 5.9 (3.7), INT4 6.0. The 8B model on a GPU has to decide.
+  Better, but **the target set before the run was missed** (80% with 12 GiB, within 10% of INT4's time). With the same CPU memory INT4 keeps more, because a block at INT2 on the GPU also has a copy on the
+  host, and a document is lost as soon as its oldest copy is. (KL here favours 3.5 bits: documents that are read again are exact while they are read.)
+- Laptop, the same in small (Qwen2.5-0.5B, 20 documents of 512 tokens): 70% INT4, 46% with INT8 copies, 54% with INT4 copies; with a third more memory 83% and 76%.
+- **What the smaller copies cost in accuracy** depends on the model. Mistral-7B, the replay below: nothing (KL x 1000 of second answers 0.17 at 3.5 bits, 0.23 with INT8 copies). Qwen2.5-0.5B in real vLLM (3 bits,
+  made-up score table): the lead over INT4 is gone (5.9, with INT8 copies 3.9, INT4 6.2). Llama-3.1-8B on the H100: half of the lead (next table).
 
 **A second question about 12 documents that are still on the GPU,** after other requests took their precision:
 
-| | KL x 1000, mean / worst | time, 4-token answer |
-|---|---:|---:|
-| INT4 | 0.36 / 2.9 | 63 ms |
-| 3.5 bits live + CPU memory (INT8 copies) | **0.08 / 0.7** | 96-110 ms (the first 145) |
-| stock, which reads the document again | 0 | 235 ms |
+| | first run: KL x 1000, mean / worst | time, 4-token answer | rerun, INT4 copies: KL | time |
+|---|---:|---:|---:|---:|
+| INT4 | 0.36 / 2.9 | 63 ms | 0.47 / 3.9 | 75 ms |
+| 3.5 bits live + CPU memory | **0.08 / 0.7** | 96-110 ms (the first 145) | **0.23 / 2.4** | 87 ms |
+| stock, which reads the document again | 0 | 235 ms | 0 | 236 ms |
 
-Bringing precision back costs about 40 ms once per question. Time per token is the same.
+Still closer to the original than INT4 with the smaller copies: about 2x (4x before), lower on 11 of 12 documents and equal on one. One document makes most of both means. Bringing precision back now costs about
+12 ms once per question (40 before). Time per token is the same. (INT4 has 12 GiB of CPU memory in the rerun only; it was not needed.)
 
 **Speed under load,** 256 requests, 1K in / 1K out, prefix caching on:
 
@@ -91,10 +96,11 @@ Bringing precision back costs about 40 ms once per question. Time per token is t
 |---|---:|---:|---:|---:|
 | output tokens per second | 5,336 | 5,607 | 6,003 | **6,033** |
 
-Keeping copies costs nothing measurable. 3.5 bits is 8-13% faster than INT4. The two INT4 runs should be equal and differ by 5%, so that is the noise.
+(First run, INT8 copies; not repeated with INT4 ones, which are fewer bytes.) Keeping copies costs nothing measurable. 3.5 bits is 8-13% faster than INT4. The two INT4 runs should be equal and differ by 5%, so that is the noise.
 
 **What it means.** INT4 + CPU memory brings most of the gain (3.2x the tokens of stock, 3x faster second questions) and needs no calibration. 3.5 bits live adds 11% room, about 10% speed under
-load and 2-4x less drift, and in these tests no more right answers.
+load and about 2x less drift, needs more CPU memory for the same documents, and in these tests gave no more right answers. So: **INT4 + CPU memory is the setting to recommend, 3.5 bits live the option**
+for a calibrated model when the GPU's memory limits the load or closeness to the original matters.
 
 ## When the work changes: precision can come back (2026-12-28, laptop)
 

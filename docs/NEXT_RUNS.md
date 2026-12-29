@@ -22,22 +22,18 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Next: does 3.5 bits now keep as many documents as INT4? (~8 min, ~$0.70)
+## Next
 
-INT4 with 12 GiB of CPU memory kept 88% of 40 dropped documents, 3.5 bits live 36% (RESULTS.md, "Against INT4 with the same CPU memory"). The copies have since been halved.
+Nothing has to run before the next decision: whether INT4 + CPU memory becomes the default in the code (RESULTS.md, "Against INT4 with the same CPU memory").
 
-```
-modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup drop again" --hours 0.2 \
-  --settings "DROP=stock echokv-int4-spare echokv-3.5bit-live-auto-spare; AGAIN=stock echokv-int4 echokv-3.5bit-live-auto-spare"
-```
+**If live 3.5 bits is to keep as many documents as INT4:** replace the ring in `spare.py` by slots that are freed one by one, with a document's copies thrown away together. That uses all of the CPU memory (a quarter of the ring is
+always being rewritten) and leaves no half documents. Measure with the `drop` step.
 
-- **`drop.txt`, good:** 3.5 bits live keeps at least 80% and answers all second questions within 10% of INT4's time. **Bad:** below 70%. Then INT4 + CPU memory should be the default for shared documents.
-- **`again.txt`, good:** KL below INT4's (it was 0.08 against 0.36 with INT8 copies). **Bad:** no lower than INT4's: then the smaller copies cost what made 3.5 bits worth it.
+Still unmeasured: `tasks` with `--check` (the live check against KL to stock on an 8B model) and speed after `control.set_bits`.
 
-Still unmeasured after that: `tasks` with `--check` (the live check against KL to stock on an 8B model) and speed after `control.set_bits`.
+## Done: against INT4 with the same CPU memory (2026-12-28, four runs, about $3.90)
 
-## Done: the same comparison, first time (2026-12-28, three runs, $2.83)
-
+The rerun with INT4 copies, `20261228_200024/`, missed its target: 60% of the tokens kept with 12 GiB (wanted 80%, INT4 88%). Drift stayed below INT4's (0.23 against 0.47). The first three:
 `20261228_172223/`, `20261228_183105/` (tests), `20261228_184018/` (benchmarks). Two runs stopped at a test that asked for more exactness than rounding allows.
 
 ## Done: check the lost-fact fix

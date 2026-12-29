@@ -30,6 +30,7 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 | `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `auto` (the shipped table named like the model), `llama-3.1-8b-instruct`, `qwen3-8b`, `generic` or a path. Replaces the controller. |
 | `ECHOKV_LIVE` | 0 | 1: correct that table block by block with what each prompt's last queries read. Needs a calibrated table, not `generic`. |
 | `ECHOKV_LIVE_INTERVAL` | 0 | Steps between measurements of generating requests as well (0: never; 64 costs about 3% of the speed). |
+| `ECHOKV_HOST_GIB` | 0 | CPU memory per GPU for copies, and for prefixes that vLLM drops. Needs `ECHOKV_SCORES` or `ECHOKV_FIXED_BITS`. See "Precision that comes back". |
 | `ECHOKV_START_BITS` | `ECHOKV_MEM_BITS` | Average bits to start with, up to 8. `ECHOKV_MEM_BITS` is then the lowest setting, `control.set_bits(llm, bits)` moves between it and 8 while the server runs. |
 | `ECHOKV_CHECK_RATE` | unset | Share of requests whose quality is checked against full precision, e.g. 0.01. See "Watching quality". |
 | `ECHOKV_CHECK_LIMIT` | 0.003 | Drift a request may have, KL in nats per token. Counted in the results; nothing acts on it yet. |

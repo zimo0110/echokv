@@ -84,6 +84,8 @@ def get_state(model: torch.nn.Module) -> dict:
         "blocks_lent": pool.shared.num_blocks - pool.limit if pool else None,  # held back: their pages serve the others
         "pool_free": pool.free if pool else None,  # chunks of the pool all layers share
         "pool_size": pool.size if pool else None,
+        "grown_blocks": int(pool.grown.sum()) if pool else None,  # got precision back (each of one layer)
+        "spare": pool and pool.spare and pool.spare.state(),  # copies on the host (ECHOKV_HOST_GIB)
         "layers": layers,
     }
 

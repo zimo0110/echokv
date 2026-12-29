@@ -168,6 +168,28 @@ def lookup(tok, i, prefill):
     return torch.tensor([ids + enc(f" {value}")])
 
 
+def other_question(tok, ids, seed):
+    """The document of a ``needle`` or ``lookup`` prompt ``ids`` with a question about another of its facts, as long as before, and
+    the answer. Only the last few tokens before the question may differ."""
+    enc = lambda s: tok(s, add_special_tokens=False).input_ids  # noqa: E731
+    doc, question = tok.decode(ids).rsplit("\nQuestion:", 1)
+    lines, rng = [x.strip() for x in doc.split("\n")], random.Random(seed)
+    if "value of record" in question:
+        facts = [x[len("Record ") :].split(": ") for x in lines if x.startswith("Record ")]
+        facts, what, end = [f for f in facts if len(f) == 2 and len(f[1]) == 32], "value of record", ""
+    else:
+        what, end = "secret code for", "."
+        facts = [x[len("The secret code for ") :].rstrip(".").split(" is ") for x in lines if x.startswith("The secret code for ")]
+    ask = lambda n: enc(f"\nQuestion: What is the {what} {n}?\nAnswer: The {what} {n} is")  # noqa: E731
+    old = next(n for n, _ in facts if f" {n}?" in question)
+    new, value = rng.choice([f for f in facts if f[0] != old])
+    n, tail = len(ids) - len(ask(old)), ask(new)
+    assert list(ids[n:]) == ask(old)
+    room = len(ids) - len(tail)
+    body = list(ids[: min(n, room)])
+    return body + enc("\n")[-1:] * (room - len(body)) + tail + enc(f" {value}{end}")[: -1 if end else None]
+
+
 @torch.no_grad()
 def hidden(model, ids, bits=None, hook=None):
     _state.update(bits=bits, hook=hook)

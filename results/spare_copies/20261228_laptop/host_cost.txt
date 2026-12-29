@@ -1,0 +1,4 @@
+tiers of a cached document {2: 0.54, 4: 0.45, 8: 0.01}
+refresh 0.02 ms quote 0.47 ms available 0.09 ms
+grow one 8K document: 2161 blocks, 3.3 ms; 1918 shrink for it, planned in 0.5 ms MiB in 179
+nothing to grow 1.05 ms

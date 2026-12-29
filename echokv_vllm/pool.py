@@ -19,14 +19,18 @@ its score. That says which blocks of a request matter, not which request does: `
 request so that its typical block scores what the table says. Otherwise a block would change value just by being
 measured, and requests with loud queries would take the memory of quiet ones. A measurement can raise a block
 without limit, but lower it only to ``FLOOR``: what the prompt's last queries did not read, the answer may still need.
-Precision given up is gone, so a prompt's blocks wait for their measurement at INT4 or better (``hold``): the table
-alone would write many of them at INT2, a fact the prompt then asks for among them.
+Precision given up is gone (unless there are spare copies, below), so a prompt's blocks wait for their
+measurement at INT4 or better (``hold``): the table alone would write many of them at INT2, a fact the prompt then asks for among them.
 
 Scores are kept as levels, ``STEPS`` per factor of 2: moves are priced per level, and there are few levels.
 
 **Fewer tokens at more bits, while running.** Every block owns a page, used or not, so holding blocks back does not by itself
 give the others more memory. ``lend`` turns the pages of the top block ids into chunks, ``take_back`` returns them
 (capacity.py). Chunk ids count from the pool's start, so the lent ones, which lie before it, are negative.
+
+**Getting precision back.** With spare copies on the host (spare.py), the market runs both ways: ``grow`` returns blocks to
+the tier they gave up when that is worth ``MARGIN`` times what the memory costs, i.e. what the cheapest other blocks lose by
+paying for it. So a cached prompt recovers when a request reads it again, and running requests do when room appears.
 
 Everything here is a function of the batches seen, so tensor-parallel ranks decide alike.
 """
@@ -55,6 +59,8 @@ P42 = _SCORE * (noise(2) - noise(4))  # and of INT4 -> INT2 (frees 1): always 48
 _PRICES = np.concatenate([P84, P42])
 
 HOLD = 10 * STEPS  # levels a held block's move to INT2 costs more: not forbidden, but the last thing to go
+
+MARGIN = 2.0  # a block grows back only for this many times the price, or blocks would trade places forever
 
 HORIZON = 8  # queries a block's measurement averages over; older ones fade
 
@@ -95,6 +101,8 @@ class ChunkPool:
         # Free a little more than asked for, so that shrinks run in batches every few steps.
         self.slack = size // 64
         self.policy = None  # see control.set_shrink_policy
+        self.spare = None  # spare.SpareCopies, set by make_stores
+        self._grown: list = []  # what ``grow`` decided, for ``take_grown``
         self.limit = n  # blocks from here on have lent their pages to the pool
         # Tokens written per tier, settled whenever a block's tier changes.
         self._mark = np.zeros((layers, n), dtype=np.int64)
@@ -171,6 +179,7 @@ class ChunkPool:
         self.downgraded = np.zeros(self.layers, dtype=np.int64)  # ... below the tier asked for
         self.squeezed = np.zeros(self.layers, dtype=np.int64)  # stored blocks lowered to INT4
         self.demoted = np.zeros(self.layers, dtype=np.int64)  # ... and to INT2
+        self.grown = np.zeros(self.layers, dtype=np.int64)  # ... and raised again
 
     def tokens_written(self, layer: int) -> dict[int, int]:
         pending = np.bincount(self.tag[layer], weights=self.shared.cum_h - self._mark[layer], minlength=9)
@@ -210,9 +219,13 @@ class ChunkPool:
         self.cls = cls
         self._rescore(moved)
 
+    def idle(self, blocks: np.ndarray) -> np.ndarray:
+        """Did the requests of these blocks finish? (As of the last ``refresh``.)"""
+        return self._refreshed - self.seen[blocks] > self.idle_steps
+
     def _levels(self, blocks: np.ndarray) -> np.ndarray:
         """Score level ``[layers, m]`` of blocks, finished requests' lowered."""
-        idle = self._refreshed - self.seen[blocks] > self.idle_steps
+        idle = self.idle(blocks)
         down = int(round(-STEPS * np.log2(IDLE_SCORE if self.reuse else DEAD_SCORE)))
         return np.maximum(self.level[:, blocks] - down * idle, 0)
 
@@ -253,6 +266,8 @@ class ChunkPool:
         self.weight[blocks] = self.held[blocks] = self.shared.fill_h[blocks] = 0
         self.born[blocks] = np.iinfo(np.int64).max  # no measurement on its way applies
         self.shared.planner.forget(blocks.tolist())
+        if self.spare is not None:
+            self.spare.forget(blocks)
         ids = np.concatenate([np.arange(a, b) for a, b in zip(self._first_lent(limit), self._first_lent(self.limit))])
         self._stack[self.free : self.free + ids.size] = ids
         self.free += ids.size
@@ -315,6 +330,8 @@ class ChunkPool:
         self._settle(ls, bs)
         self._release(ls, bs, 0)
         self.tag[:, blocks] = 0
+        if self.spare is not None:
+            self.spare.forget(blocks)
         level = self._levels(blocks)
         if self.priced:
             want = np.where(P84[level] >= self.price, 8, np.where(P42[self._last_levels(level, blocks)] >= self.price, 4, 2))
@@ -404,6 +421,66 @@ class ChunkPool:
         ls, i = np.nonzero(tiers[:, : old.size] < now[:, : old.size])
         self._lower(ls, old[i], tiers[ls, i])
         return tiers[:, old.size :]
+
+    def grow(self, protect: np.ndarray, among: np.ndarray | None = None, most: int | None = None) -> int:
+        """Give running requests' blocks precision back from their spare copies: the most valuable upgrades first, as far
+        as free chunks and cheaper blocks can pay for them. ``among``: only these blocks; ``most``: so many chunks at the
+        most. ``protect`` blocks, written in this step, neither grow nor pay. Call after ``open``; the data moves with
+        the step's shrinks. Returns the number of blocks (each of one layer) that grow."""
+        for ops, _ in self._grown:  # raised earlier in this step: their data is not there yet, so they cannot shrink
+            protect = np.union1d(protect, ops[:, 1])
+        ok = self.shared.full_blocks() & (self._refreshed - self.seen <= self.idle_steps)
+        ok[protect] = False
+        if among is not None:
+            mine = np.zeros_like(ok)
+            mine[among] = True
+            ok &= mine
+        top = self.spare.available()
+        blocks = np.flatnonzero(ok & (top > self.tag).any(0))
+        if not blocks.size:
+            return 0
+        top, now, level = top[:, blocks], self.tag[:, blocks], self._levels(blocks)
+        l4, i4 = np.nonzero((now == 2) & (top >= 4))
+        l8, i8 = np.nonzero((now > 0) & (now < 8) & (top == 8))
+        value = np.r_[P42[self._last_levels(level, blocks)[l4, i4]], P84[level[l8, i8]]]
+        size = np.r_[np.ones(l4.size, dtype=np.int64), np.full(l8.size, 2)]
+        ls, i, to = np.r_[l4, l8], np.r_[i4, i8], np.r_[np.full(l4.size, 4), np.full(l8.size, 8)]
+        order = np.lexsort((self.dist[blocks[i]], -value))
+        need = np.cumsum(size[order])
+        # Chunks to be had for less than 1 / MARGIN of each upgrade's value, the slack that ``_sell`` adds paid for as well.
+        # Falls along the list, and the need rises.
+        old = self.candidates(protect)
+        lv = self._levels(old)
+        price, total = self._market(lv, self._last_levels(lv, old), self.tag[:, old])
+        have = self.free - self.slack + np.r_[0, total][np.searchsorted(price, value[order] / MARGIN)]
+        n = int((need <= have).sum())
+        if most is not None:
+            n = min(n, int(np.searchsorted(need, most, side="right")))
+        if not n:
+            return 0
+        if need[n - 1] > self.free:
+            none = np.zeros(0, dtype=np.int64)
+            self._sell(int(need[n - 1]) - self.free, protect, none, np.zeros((self.layers, 0), dtype=np.int64), np.zeros((self.layers, 0), dtype=np.uint8))
+        want = self.tag[:, blocks]
+        np.maximum.at(want, (ls[order[:n]], i[order[:n]]), to[order[:n]].astype(np.uint8))
+        ls, i = np.nonzero(want > self.tag[:, blocks])
+        bs, new = blocks[i], want[ls, i]
+        self._settle(ls, bs)
+        j = np.arange(3)
+        add = (j >= NEXTRA[self.tag[ls, bs]][:, None]) & (j < NEXTRA[new][:, None])
+        take = int(add.sum())
+        table = self.table[ls, bs]
+        table[add] = self._stack[self.free - take : self.free][::-1]
+        self.free -= take
+        self.table[ls, bs] = table
+        self.tag[ls, bs] = self.on_device[ls, bs] = new
+        self.grown += np.bincount(ls, minlength=self.layers)
+        self._grown.append((np.stack([ls, bs, new, self.spare.tier[ls, bs], self.spare.at[ls, bs]], 1).astype(np.int64), table))
+        return ls.size
+
+    def take_grown(self) -> list:
+        out, self._grown = self._grown, []
+        return out
 
     def _lower(self, ls: np.ndarray, bs: np.ndarray, new: np.ndarray) -> None:
         """Host side of shrinking: free the chunks now, queue the data movement."""

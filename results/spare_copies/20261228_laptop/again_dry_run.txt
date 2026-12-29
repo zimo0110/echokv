@@ -1,0 +1,6 @@
+| config | KV tokens | others | documents still cached | bits before | second answer right | KL x 1000: mean / worst | answer time, median ms | read back, MiB per document |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| stock | 1,280 | 0 | 0 of 4 |  | 4 of 4 | 0.00 / 0.0 | 532 |  |
+| echokv-int4 | 7,104 | 3 | 4 of 4 | 4.00 | 4 of 4 | 0.10 / 0.2 | 1051 |  |
+| echokv-3bit-live-auto | 8,832 | 5 | 4 of 4 | 3.48 | 2 of 4 | 82.64 / 193.7 | 1230 |  |
+| echokv-3bit-live-auto-spare | 8,832 | 5 | 4 of 4 | 3.48 | 4 of 4 | 0.07 / 0.2 | 1308 | 2 |

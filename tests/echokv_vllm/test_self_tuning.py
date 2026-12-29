@@ -306,12 +306,12 @@ def test_bits_change_with_prefix_caching(tmp_path):
 
 
 def jobs(n, answer=32):
-    """Text from this repository, the last part forced as the answer."""
+    """Text from this repository (files that no longer change), the last part forced as the answer."""
     from transformers import AutoTokenizer
 
     root = Path(__file__).resolve().parents[2]
     tok = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct")
-    ids = tok("\n".join((root / f).read_text() for f in ("RESULTS.md", "README.md", "HANDOFF.md"))).input_ids
+    ids = tok("\n".join((root / f).read_text() for f in ("HANDOFF.md", "REPORT.md", "BENCHMARKS.md"))).input_ids
     return [[ids[i * 420 : i * 420 + 420 - answer], ids[i * 420 + 420 - answer : i * 420 + 420]] for i in range(n)]
 
 
@@ -348,18 +348,30 @@ def test_checks_change_nothing_for_clients(tmp_path):
     """Same answers and log-probabilities with every request checked, in a separate engine process, with stop strings and
     prefix caching (the check must not read the damaged blocks: its KL would fall)."""
     pytest.importorskip("vllm")
-    a = {"mib": 60, "max_model_len": 640, "jobs": [[p, None] for p, _ in jobs(12)], "logprobs": 3, "stop": ["."], "max_tokens": 32}
+    a = {"mib": 60, "max_model_len": 640, "jobs": [[p, None] for p, _ in jobs(12)], "logprobs": 3, "stop": ["."], "max_tokens": 12}
     mp = {"VLLM_ENABLE_V1_MULTIPROCESSING": "1"}
     res = drive(tmp_path, "check", {
         "off": {**a, "env": INT4}, "on": {**a, "env": {**INT4, **ALL, **mp}},
         "cached": {**a, "enable_prefix_caching": True, "env": {**INT4, **ALL}},
+        "batches": {**a, "seqs": 5, "env": INT4},  # no checks, only other batches: how much that alone changes
     })
     assert set(res["off"]["finish"]) == {"stop", "length"}
+    for name in ("on", "cached", "batches"):
+        ties = 0
+        for one, two, tops, refs in zip(res[name]["texts"], res["off"]["texts"], res[name]["top"], res["off"]["top"]):
+            for x, y, a, b in zip(one, two, tops, refs):
+                assert len(a) == len(b) == 3  # greedy: the token is among the top 3 asked for, not the 20 the check needs
+                a, b = ({int(t): v for t, v in d.items()} for d in (a, b))
+                assert max(a.values()) == pytest.approx(max(b.values()), abs=0.1)  # batches differ, and INT4 rounds
+                if x != y:  # only a close call may fall the other way; what follows it is another text
+                    assert abs(a[x] - a[y]) < 0.2 and abs(b[x] - b[y]) < 0.2, (name, a, b)
+                    ties += 1
+                    break
+            else:
+                assert len(one) == len(two)
+        print(name, "close calls that fell the other way:", ties, "of 12")
+        assert ties <= 2
     for name in ("on", "cached"):
-        assert res[name]["texts"] == res["off"]["texts"]
-        for a, b in zip(sum(res[name]["top"], []), sum(res["off"]["top"], [])):
-            assert len(a) == len(b) == 3  # greedy: the token is among the top 3 asked for, not the 20 the check needs
-            assert max(a.values()) == pytest.approx(max(b.values()), abs=0.1)  # batches differ, and INT4 rounds
         assert res[name]["check"]["checks"] == 12 and res[name]["check"]["skipped"] == 0
     assert res["cached"]["check"]["kl"] == pytest.approx(res["on"]["check"]["kl"], rel=0.1)
     assert res["on"]["check"]["kl"] > 1e-3

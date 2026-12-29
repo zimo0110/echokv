@@ -78,7 +78,7 @@ hf_cache = modal.Volume.from_name("echokv-hf-cache", create_if_missing=True)
 results = modal.Volume.from_name("echokv-results", create_if_missing=True)
 
 
-@app.function(gpu="H100!", timeout=3600, volumes={"/cache": hf_cache, "/results": results})
+@app.function(gpu="H100!", memory=40960, timeout=3600, volumes={"/cache": hf_cache, "/results": results})
 def bench(steps: str, run_name: str, script: str = SCRIPTS["h100"], settings: dict | None = None) -> int:
     out = Path("/results") / run_name
     out.mkdir(parents=True, exist_ok=True)

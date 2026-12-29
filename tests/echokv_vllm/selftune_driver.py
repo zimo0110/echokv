@@ -3,6 +3,7 @@
     capacity  fill the cache with requests, optionally change the bits half way, report what fits
     cached    change the bits of an idle server whose blocks hold cached prompts, and reset that cache
     check     serve prompts with every request checked; "force" makes vLLM generate given texts
+    again     serve documents, then other requests that need their memory, then the documents again with another ending
 """
 
 import json
@@ -105,7 +106,7 @@ def check(a) -> dict:
     from echokv_vllm import control
 
     kw = {k: a[k] for k in ("max_model_len", "max_num_batched_tokens", "enable_prefix_caching") if k in a}
-    llm = engine(max_num_seqs=8, kv_cache_memory_bytes=int(a["mib"] * 2**20), logits_processors=["echokv_force:ForceTokens"], **kw)
+    llm = engine(max_num_seqs=a.get("seqs", 8), kv_cache_memory_bytes=int(a["mib"] * 2**20), logits_processors=["echokv_force:ForceTokens"], **kw)
     params = [SamplingParams(temperature=0, max_tokens=len(f), ignore_eos=True, logprobs=a.get("logprobs"),
                              extra_args={"force": f, "start": len(p)}) if f else
               SamplingParams(temperature=0, max_tokens=a.get("max_tokens", 48), logprobs=a.get("logprobs"), stop=a.get("stop"))
@@ -122,11 +123,38 @@ def check(a) -> dict:
     return res
 
 
+def again(a) -> dict:
+    from vllm import SamplingParams
+
+    from echokv_vllm import control
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "evaluation", "serving"))
+    kw = dict(logits_processors=["echokv_force:ForceTokens"], enable_prefix_caching=a.get("cache", True),
+              **{k: a[k] for k in ("max_num_batched_tokens",) if k in a})
+    llm = engine(max_model_len=640, max_num_seqs=a.get("seqs", 4), kv_cache_memory_bytes=int(a["mib"] * 2**20), **kw)
+    rng, on = random.Random(0), os.environ.get("ECHOKV_ENABLE") == "1"
+
+    def serve(jobs):
+        outs = llm.generate([{"prompt_token_ids": p} for p, _ in jobs], [
+            SamplingParams(temperature=0, max_tokens=len(f), ignore_eos=True, logprobs=20, extra_args={"force": f, "start": len(p)}) for p, f in jobs])
+        st = llm.apply_model(control.get_state)[0] if on else None
+        assert not on or all(x["tiers_in_sync"] for x in st["layers"])
+        return {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs],
+                "cached": [o.num_cached_tokens for o in outs], "bits": st and st["avg_bits_now"], "grown": st and st["grown_blocks"], "spare": st and st["spare"]}
+
+    first = serve(a["first"])
+    others = [[rng.randrange(100, 30000) for _ in range(a["other_tokens"])] for _ in range(a["others"])]
+    llm.generate([{"prompt_token_ids": p} for p in others], SamplingParams(temperature=0, max_tokens=8, ignore_eos=True))
+    if a.get("bits"):
+        control.set_bits(llm, a["bits"])
+    return {"first": first, "second": serve(a["second"])}
+
+
 if __name__ == "__main__":
     a = json.loads(open(sys.argv[2]).read())
     os.environ["VLLM_ALLOW_INSECURE_SERIALIZATION"] = "1"
     os.environ.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "0")
     os.environ.update(a.get("env", {}))
-    result = {"capacity": capacity, "cached": cached, "check": check}[sys.argv[1]](a)
+    result = {"capacity": capacity, "cached": cached, "check": check, "again": again}[sys.argv[1]](a)
     with open(sys.argv[3], "w") as f:
         json.dump(result, f)

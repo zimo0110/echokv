@@ -35,6 +35,9 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
     ECHOKV_RESIDUAL_SLOTS   open-K-group slots per layer (default max_num_seqs + 16)
     ECHOKV_START_BITS       the average bits/element to start with, from ECHOKV_MEM_BITS to 8 (default: the same).
                             ``control.set_bits`` changes it while the server runs (capacity.py)
+    ECHOKV_HOST_GIB         CPU memory (GiB, per GPU) for spare copies of blocks that give up precision, so that they get it back when a
+                            request reads them again or memory frees up (spare.py). Needs ECHOKV_SCORES. About 1.5x the KV
+                            cache holds a copy of everything. Default 0: precision given up is gone
 
 Quality checks on live traffic (check.py). They also work on stock vLLM, with ECHOKV_ENABLE=0:
 
@@ -75,6 +78,7 @@ class EchoKVConfig:
     live: bool = False  # ... corrected by measuring
     live_interval: int = 0
     start_bits: float | None = None  # None: mem_bits
+    host_gib: float = 0
 
 
 @dataclass(frozen=True)
@@ -144,9 +148,12 @@ def load_config() -> EchoKVConfig:
         live=_get("ECHOKV_LIVE", "0", str) == "1",
         live_interval=_get("ECHOKV_LIVE_INTERVAL", 0, int),
         start_bits=_get("ECHOKV_START_BITS", None, float),
+        host_gib=_get("ECHOKV_HOST_GIB", 0, float),
     )
     if cfg.live and not cfg.priced:
         raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")
+    if cfg.host_gib < 0 or (cfg.host_gib and not cfg.priced):
+        raise ValueError("ECHOKV_HOST_GIB must not be negative, and needs ECHOKV_SCORES")
     if params.tau_scaling not in ("none", "sqrt"):
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
     if not 2 <= cfg.mem_bits <= 8:

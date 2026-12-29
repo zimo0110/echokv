@@ -36,7 +36,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 |---|---|
 | [docs/IMPROVING_THE_CONTROLLER.md](docs/IMPROVING_THE_CONTROLLER.md) | how precisions are chosen, what is wrong, ideas, how to test one |
 | [RESULTS.md](RESULTS.md) | every measurement, with links to raw files |
-| [docs/SELF_TUNING.md](docs/SELF_TUNING.md) | being built: the server finds its memory setting from a quality limit (live checks and changing the setting work, not yet run on a GPU) |
+| [docs/SELF_TUNING.md](docs/SELF_TUNING.md) | being built: the server finds its memory setting from a quality limit (live checks and changing the setting work; tested on an H100, not yet benchmarked there) |
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |

@@ -3,8 +3,8 @@
 **Goal.** The user gives a quality limit instead of `ECHOKV_MEM_BITS=3.5`. The server starts at INT4's memory, checks a few requests, and
 moves the setting itself while traffic changes. This is now the paper's main claim.
 
-**Status (2026-12-28): steps 1 and 2 are built and tested on a laptop** (real vLLM on the CPU, a 0.5B model; kernels in the Triton interpreter), not yet on a
-GPU. Step 3 is not started. Numbers: RESULTS.md, "Live checks and changing the bits while running". Two things turned out differently from this plan:
+**Status (2026-12-28): steps 1 and 2 are built and tested on a laptop** (real vLLM on the CPU, a 0.5B model; kernels in the Triton interpreter). On an H100 the
+tests of changing the bits and of the check's KL pass (0.5B model); nothing is measured on Llama-8B. Step 3 is not started. Numbers: RESULTS.md, "Live checks and changing the bits while running". Two things turned out differently from this plan:
 
 - **Holding blocks back is not enough** (step 2). It frees much less memory than the table suggests; the pages have to be lent as well.
 - **Stock vLLM in bf16 does not read below 0.0003 for 90% of requests** (step 1): 78% on the CPU, 90% mark 0.0004, highest 0.0007. In fp32 it reads zero. The limit of
@@ -117,7 +117,8 @@ safest setting that never fails, which is why 8 bits must be reachable. Settings
 
 - **More memory for a sensitive prompt than for an easy one.** `ChunkPool.relative` evens out requests on purpose, because comparing them raw failed on Qwen3.
   It needs a better score first.
-- **Repairing blocks that are already at INT2.** A failed check only helps later requests. Follow-up questions on a shrunk prompt are untested.
+- **Repairing blocks that are already at INT2:** built since, `ECHOKV_HOST_GIB` (RESULTS.md, "When the work changes"). Raising the bits after a failed check now also helps requests
+  that are running. A second question about a cached document was much worse than INT4 before; checks see that, since they compare the answer as served.
 - An alarm that drops to INT4 when the limit cannot be held.
 
 ## Who does what

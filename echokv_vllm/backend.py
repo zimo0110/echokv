@@ -54,7 +54,7 @@ from echokv_vllm.config import load_config
 from echokv_vllm.controller import LayerController
 from echokv_vllm import capacity
 from echokv_vllm import live as live_scores
-from echokv_vllm.host_slots import host_lens_and_slots, is_dummy_step, live_blocks, opened_blocks, split_batch
+from echokv_vllm.host_slots import block_rows, host_lens_and_slots, is_dummy_step, live_blocks, opened_blocks, split_batch
 from echokv_vllm.kernels import shrink
 from echokv_vllm.kernels.decode import BLOCKS_PER_SPLIT, _use_triton, decode_attention
 from echokv_vllm.kernels.prefill import DensePrefill, dense_passes, prefill_attention
@@ -72,6 +72,7 @@ MAX_DECODE_SPLITS = 32
 
 # Steps between looks at which blocks are in use and how far they are from their request's end.
 REFRESH_STEPS = 16
+GROW_BYTES = 64 * 2**20  # at those steps, blocks may take back so many bytes of codes. No limit for a prompt about to be read
 
 
 class EchoKVAttentionBackend(AttentionBackend):
@@ -364,7 +365,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             layout, buf, n, [impl.residual for impl in self._impls], self.shared,
             only_int4=cfg.controller.fixed_bits == 4 and cfg.mem_bits >= 4,
             scores=load_scores(cfg.scores, len(caches), bs), priced=cfg.priced, reuse=self.prefix_caching,
-            live=load_live(cfg.scores, len(caches), bs) if cfg.live else None,
+            live=load_live(cfg.scores, len(caches), bs) if cfg.live else None, host_bytes=int(cfg.host_gib * 2**30),
         )
         for impl, store in zip(self._impls, stores):
             impl.store = store
@@ -460,7 +461,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 canary[:k] = last_rows[:k]
                 self._measure = (k, float(last_ctx[:k].mean()))
             pool = self._impls[0].store.pool
-            live = None
+            live, grow = None, []
             message = None if dummy or self._impls[0].store.only_int4 else capacity.message
             if message is not None:
                 if message.limit is not None and message.limit != pool.limit:
@@ -472,6 +473,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                     pool.refresh(*live())
                     if pool.priced:
                         pool.quote()
+                if pool.spare is not None:
+                    grow = self._growers(cm, qsl, lens, pool, live)
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
                 if message is not None:
                     pool.fix(np.array(message.keep, dtype=np.int64), 1)
@@ -480,7 +483,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                     rows = self._live.pick(cm, qsl, lens)
                     if rows is not None:
                         canary, fire = rows, True
-            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live)
+            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live, grow)
             if d_idx.size:
                 decode_rows, decode_reqs, decode_lens = decode
 
@@ -516,12 +519,37 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             prefill_off=prefill_off,
         )
 
-    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple, live=None):
+    def _growers(self, cm, qsl, lens, pool, live) -> list[dict]:
+        """Which blocks may take precision back in this step (``ChunkPool.grow``'s arguments): those a prompt chunk is about
+        to read, a cached prefix above all, and now and then everyone's."""
+        grow = []
+        if self._step % REFRESH_STEPS == 0:
+            grow.append(dict(most=GROW_BYTES // self._impls[0].store.layout.chunk_bytes))
+        bs, qlen, shared = self.kv_cache_spec.block_size, np.diff(qsl), pool.shared
+        chunks = np.flatnonzero((lens > qlen) & ((qlen > 1) | ((qlen == 1) & (lens % bs == 1))))
+        table = block_rows(cm, bs, chunks, -(-lens[chunks] // bs)) if chunks.size else None
+        if table is None:
+            return grow
+        # One token that starts a block: a generated one, unless the block before it was not written just now. Then it is a
+        # prompt's last, the only one that was not cached.
+        before = table[np.arange(chunks.size), np.maximum((lens[chunks] - 1) // bs - 1, 0)]
+        table = table[(qlen[chunks] > 1) | (shared.last_h[before] < shared.planner.step - self.idle_steps)]
+        among = np.unique(table)
+        if not (pool.spare.available()[:, among] > pool.tag[:, among]).any():
+            return grow
+        pool.refresh(*live())  # they were a finished request's until now
+        if self._live is not None:
+            pool.hold(among, live_scores.DELAY + 2)
+        return [dict(among=among)] + grow
+
+    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple, live=None, grow=()):
         """Host side of the step's writes for every layer, then one upload."""
         shared = self.shared
         stores = [impl.store for impl in self._impls]
         plan = shared.planner.plan(slots_cpu)
         opened = prepare(stores, plan, np.array([impl.controller.bits for impl in self._impls]), live)
+        for args in grow:
+            stores[0].pool.grow(plan.touched_np, **args)
         shared.commit(plan)
         tail = [plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value]
         if opened is not None:
@@ -539,6 +567,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             shrink.apply(shrinks, views[-1].view(-1, 4))
         if opened is not None:
             stores[0].write_headers(views[4], views[5].view(-1, 2))
+        if grow:
+            shrink.grow(stores)
         write = WriteMeta(tok=tok, fin=fin, fin_count=fin_count, n_rows=plan.n_rows, n_fin=plan.n_fin)
         return write, canary_rows, dec
 

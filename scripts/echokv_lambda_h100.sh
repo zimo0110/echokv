@@ -34,6 +34,8 @@
 #             (TAUS="0.003 0.01" LIVE_BITS=6 adds the live controller)
 #   tasks     GSM8K with 4K-token prompts, 8K retrieval and drift from stock on real text,
 #             all with a full cache (TASKS: configs, TASK_ARGS: sizes)                        ~5 min per config
+#   again     a second question about 8K documents that are still cached: quality and time       ~2 min per config
+#             (AGAIN: configs). Not in the default steps
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k, out32k and
 # latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
@@ -55,6 +57,7 @@ BASELINE=0cb1619  # main, round 7
 read -ra CONFIGS <<< "${CONFIGS:-stock echokv-int4}"
 read -ra PRESSURE <<< "${PRESSURE:-stock echokv-int4 echokv-shrink-mem6}"
 read -ra TASKS <<< "${TASKS:-stock echokv-int4 echokv-4bit echokv-3bit}"
+read -ra AGAIN <<< "${AGAIN:-stock echokv-int4 echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
 export ECHOKV_GPU_UTIL=${ECHOKV_GPU_UTIL:-0.7} VLLM_ALLOW_INSECURE_SERIALIZATION=1
@@ -130,11 +133,13 @@ e2e_tests() {  # separate small engines side by side; correctness only, nothing 
   return $ok
 }
 tune_tests() {  # changing the bits while running, and live checks: one small engine at a time in each
-  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks) ok=0 i
+  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks spare_again spare_room) ok=0 i
   local tests=('test_capacity_changes_while_running[path0]' 'test_capacity_changes_while_running[path1]'
-    test_bits_change_with_prefix_caching test_check_agrees_with_the_quality_benchmark test_checks_change_nothing_for_clients test_a_check_in_several_chunks)
+    test_bits_change_with_prefix_caching test_check_agrees_with_the_quality_benchmark test_checks_change_nothing_for_clients test_a_check_in_several_chunks
+    test_a_cached_document_is_as_good_as_new_when_it_is_read_again test_running_requests_recover_when_others_finish)
   for i in "${!tests[@]}"; do
-    ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -m slow "tests/echokv_vllm/test_self_tuning.py::${tests[$i]}" \
+    local file=test_self_tuning; [[ ${names[$i]} == spare_* ]] && file=test_spare
+    ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -s -m slow "tests/echokv_vllm/$file.py::${tests[$i]}" \
       > "$OUT/tune_${names[$i]}.txt" 2>&1 & pids+=($!)
   done
   for i in "${!pids[@]}"; do wait "${pids[$i]}" || { ok=1; echo "FAILED: ${tests[$i]}"; }; done
@@ -201,6 +206,9 @@ fi
 
 want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${TASKS[@]}" ${TASK_ARGS:-} --out "$OUT/tasks.json"
+
+want again && run again $PY evaluation/serving/echokv_again.py --model "$MODEL" --kv-cache-gib "$KV" \
+  --configs "${AGAIN[@]}" --out "$OUT/again.json"
 
 $PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
 if [ ${#FAILED[@]} -gt 0 ]; then

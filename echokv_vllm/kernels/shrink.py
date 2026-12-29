@@ -18,7 +18,7 @@ the multiply and add changes nothing.) Uses Triton when possible, else PyTorch.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import torch
@@ -46,6 +46,7 @@ class ShrinkBatch:
     stores: list
     layer: np.ndarray  # [n] index into ``stores``
     rows: np.ndarray  # [n, 4] int64: byte offset of the layer's pages, block, tier now, new tier
+    saves: list = field(default_factory=list)  # which of them to copy to the host first (spare.py)
 
 
 def collect(stores) -> ShrinkBatch | None:
@@ -54,18 +55,31 @@ def collect(stores) -> ShrinkBatch | None:
     if not len(ops):
         return None
     starts = np.array([st.pages.storage_offset() for st in stores], dtype=np.int64)
-    return ShrinkBatch(stores, ops[:, 0], np.concatenate([starts[ops[:, 0]][:, None], ops[:, 1:]], 1))
+    pool, saves = stores[0].pool, []
+    if pool.spare is not None:
+        at = np.arange(len(ops)) if pool.reuse else np.flatnonzero(~pool.idle(ops[:, 1]))  # nobody will read those again
+        saves = [(bits, at[i], pos) for bits, i, pos in pool.spare.plan_saves(*ops[at, :3].T)]
+    return ShrinkBatch(stores, ops[:, 0], np.concatenate([starts[ops[:, 0]][:, None], ops[:, 1:]], 1), saves)
 
 
 def apply(batch: ShrinkBatch, rows: torch.Tensor | None = None) -> None:
     """Run a batch. ``rows`` is ``batch.rows`` on the device, if the caller already uploaded it."""
     lead = batch.stores[0]
+    if batch.saves:
+        lead.pool.spare.save(lead, batch.layer, batch.rows[:, 1], batch.saves)
     if _use_triton(lead.device) and _triton_shapes_ok(lead):
         if rows is None:
             rows = to_device(torch.from_numpy(batch.rows), lead.device)
         _apply_triton(lead, rows)
     else:
         _apply_torch(batch)
+
+
+def grow(stores) -> None:
+    """Write back the blocks ``ChunkPool.grow`` raised, after the step's shrinks: they may own chunks those freed."""
+    pool = stores[0].pool
+    for ops, tables in pool.take_grown():
+        pool.spare.restore(stores[0], ops, tables)
 
 
 def flush(stores) -> None:

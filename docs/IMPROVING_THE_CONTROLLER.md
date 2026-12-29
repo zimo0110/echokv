@@ -123,7 +123,7 @@ policy frees less, the built-in rule covers the rest. `tests/echokv_vllm/shrink_
 example. To shrink blocks between steps instead, call `pool.shrink(layers, blocks, bits)`
 (`pool = impl.store.pool`, `impl` from `control.iter_layers(model)`); the data moves with the next step.
 
-Only completely filled blocks can shrink, and a block never grows back. With tensor parallelism every
+Only completely filled blocks can shrink. A block grows back only with `ECHOKV_HOST_GIB` set (`ChunkPool.grow`). With tensor parallelism every
 GPU must choose the same blocks. With an 8-bit budget, call `kernels.shrink.warm(store)` once at
 startup, or the first shrink waits for the kernels to compile.
 

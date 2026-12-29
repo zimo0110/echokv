@@ -64,6 +64,17 @@ control.engine_state(llm)["capacity"]   # blocks in use, whether the change is c
 vLLM has as many blocks as the lowest setting allows. For more bits, the ones with the highest ids are taken out of use as they become free, and their pages serve the others as
 pool memory (`capacity.py`). Details and limits: [SELF_TUNING.md](SELF_TUNING.md), step 2.
 
+### Precision that comes back
+
+`ECHOKV_HOST_GIB=12` keeps copies of what blocks give up in the CPU's memory (per GPU; about 1.5x the KV cache holds everything). **Turn it on with prefix caching**: without it, a cached
+document has lost much of its precision by the time a second question arrives (RESULTS.md, "When the work changes").
+
+- *When a block grows back:* a prompt chunk is about to read it (a cached prefix), or, every 16 steps, for any running request, if it is worth at least twice what the memory costs
+  (`ChunkPool.grow`, `MARGIN`). Finished requests get nothing.
+- *What it pays with:* free memory first, then the cheapest blocks of others, which leave copies themselves.
+- *What it returns to:* the stored bytes of its best copy, or exactly what shrinking that copy to INT4 gives.
+- `control.get_state(...)["spare"]` counts bytes and blocks moved. `evaluation/serving/echokv_again.py` measures second questions.
+
 ### A new model
 
 Calibrate once, on one GPU (minutes at 8B; 26 s for a 0.5B model on a laptop):
@@ -82,8 +93,7 @@ How it stays safe on models nobody has tried:
   of quiet ones, and on Qwen3-8B live scores did worse than the table alone.
 - **A measurement can raise a block without limit but lower it only to half the table's score.** It says what the prompt's last queries
   read; the answer may still need something else.
-- **A prompt's blocks wait for their measurement at INT4 or better** (`ChunkPool.hold`, about 4 steps). Precision given up cannot come
-  back. Before this, the table alone wrote about a third of a prompt at INT2, and the measurement came too late to save a fact.
+- **A prompt's blocks wait for their measurement at INT4 or better** (`ChunkPool.hold`, about 4 steps). Before this, the table alone wrote about a third of a prompt at INT2, and the measurement came too late to save a fact.
 - **The calibration checks itself.** Every sample text is scored by a calibration that never saw it. The table's `safe_bits` is the
   lowest of 3.5, 3.75 and 4 bits from which on no text did worse than INT4; if there is none it says so: use plain INT4.
   The plugin logs a warning when `ECHOKV_MEM_BITS` is below it.
@@ -355,6 +365,7 @@ slot-mapping shim argument names).
   request as a prefill, those tokens are read back quantized. The fix is
   prefill attention with "own group exact" semantics, merging two partial
   attentions by log-sum-exp.
+* **Precision given up is gone unless `ECHOKV_HOST_GIB` is set**, and a block that opened at INT2 has no better copy.
 * **Only full blocks shrink.** The last, partly filled block of a finished
   request keeps its chunks until vLLM reuses it. That only matters in tiny
   caches.

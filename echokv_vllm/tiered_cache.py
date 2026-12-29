@@ -69,6 +69,7 @@ from echokv_vllm.quant import (
     stats_along,
     unpack,
 )
+from echokv_vllm.spare import SpareCopies
 from echokv_vllm.write_plan import Eviction, SharedState, WriteMeta, WritePlan, stage_plan
 
 ALIGN = 64  # bytes; pages and the pool start at multiples of it, and the kernels take the pool's offset in it
@@ -159,7 +160,7 @@ def carve(buf: torch.Tensor, layout: TieredLayout, layers: int, num_blocks: int)
 
 def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residuals: list[torch.Tensor],
                 shared: SharedState | None = None, only_int4: bool = False, scores: np.ndarray | None = None,
-                priced: bool = False, reuse: bool = True, live=None) -> list["TieredKVCache"]:
+                priced: bool = False, reuse: bool = True, live=None, host_bytes: int = 0) -> list["TieredKVCache"]:
     """One store per layer (= per residual buffer) over ``buf``, sharing its chunk pool."""
     layers = len(residuals)
     pages, chunks = carve(buf, layout, layers, num_blocks)
@@ -177,6 +178,8 @@ def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residu
         st.all_headers = headers
     pool.stores = stores
     pool.set_pages(layout.page_bytes, layout.chunk_bytes)
+    if host_bytes and not only_int4:
+        pool.spare = SpareCopies(layout, layers, num_blocks, host_bytes, buf.device)
     return stores
 
 

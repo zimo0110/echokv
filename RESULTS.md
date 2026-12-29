@@ -48,7 +48,43 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
-## Live checks and changing the bits while running (2026-12-28, laptop, not yet on a GPU)
+## When the work changes: precision can come back (2026-12-28, laptop, not yet on a GPU)
+
+**The problem.** A block that gave up precision never got it back. While a document is cached and nobody reads it, the running requests take its memory; then a second
+question comes and reads what is left. Plain INT4 does not have this problem, so with prefix caching EchoKV was **worse** than INT4.
+
+Mistral-7B, real weights and the real pool code, 10 documents of 8K tokens (needle and lookup), 8 requests running, the second question 8 requests after the first. KL x 1000 to
+the full-precision model on the answer:
+
+| | INT4 | first question | second question, before | **second question, with spare copies** |
+|---|---:|---:|---:|---:|
+| 3.5 bits | 0.54 | 0.17 | 1.97 | **0.23** |
+| 3 bits | 0.54 | 0.93 | 95.9 | **0.26** |
+| share of the document at INT2 (3.5 / 3 bits) | 0 | 4% / 10% | 58% / 77% | 1% / 2% |
+| wrong answers of 10 (3.5 / 3 bits) | 1 | 1 / 1 | 1 / 3 | 1 / 1 |
+
+**The fix** (`ECHOKV_HOST_GIB=12`, `echokv_vllm/spare.py`): what a shrink would destroy is copied to the CPU's memory first, and a block goes back to it, bit for bit, when a request
+reads it again or memory frees up. In real vLLM (CPU, Qwen2.5-0.5B, 3 bits; tests in `test_spare.py`), KL x 1000 to stock:
+
+| | without | with | INT4 |
+|---|---:|---:|---:|
+| second question about a cached document | 73.5 | 3.9 | 6.2 |
+| four running requests, last 80 tokens, after six others finished | 237 | 50 | - |
+
+- **Cost at Llama-8B size:** 3 ms of host time to bring back an 8K document, and 179 MiB to transfer, about 7-15 ms at 12-25 GB/s (computed, not measured). Reading the prompt again would take
+  several hundred.
+- **Host memory:** copies of everything take about 1.5x the KV cache. It is a ring: with less, the oldest are lost first.
+- **Not covered:** blocks that *open* at INT2 never had a better version. That was 0% in the 8B replay, but happens if prompts arrive that fill most of the cache in one step.
+- One model, 10 documents, replayed; the serving side ran on a 0.5B model only. **No GPU run yet**: speed with copies is unknown.
+
+Raw: `results/spare_copies/20261228_laptop/`; replay: `results/live_score_sim/facts/followup.py`.
+
+## Live checks and changing the bits while running (2026-12-28, laptop; first GPU run)
+
+**On an H100** (`results/echokv_gpu/20261228_105602/`, commit `86d3ada`): 5 of the 6 real-vLLM tests passed, among them all three that change the bits. The sixth stopped at one answer whose third
+token fell the other way, a close call (0.14 nats apart); the test now allows close calls and compares with a run that only changes the batches. No benchmark ran, so nothing is measured on Llama-8B yet.
+
+On the laptop:
 
 Steps 1 and 2 of [docs/SELF_TUNING.md](docs/SELF_TUNING.md). Real vLLM 0.32.0 on the CPU, Qwen2.5-0.5B, fp32 unless noted, `generic` scores. Raw files:
 `results/self_tuning/20261228_laptop/`; the same checks are tests (`tests/echokv_vllm/test_self_tuning.py`).

@@ -3,7 +3,8 @@
     prefill MODEL OUT REQ...    exact prompt cache of each request on disk (~1 GB each, bf16) and what the live scores would measure
     score(OUT, tiers)           KL to the exact cache on the answer, with bits[layer, block] per variant
 
-Requests are named as in echokv_task_quality.py: 2 i is needle i, 2 i + 1 lookup i; fN is random-token filler N.
+Requests are named as in echokv_task_quality.py: 2 i is needle i, 2 i + 1 lookup i; fN is random-token filler N; qN asks for another
+fact of N's document.
 """
 import glob, json, os, random, sys, time
 import numpy as np, torch
@@ -81,6 +82,7 @@ def ids_of(tok, r):
         from datasets import load_dataset
         x = tok("".join(load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="test")["text"])).input_ids; i = int(r[1:]) * CTX
         return x[i : i + CTX + 128]
+    if r[0] == "q": return M.other_question(tok, ids_of(tok, r[1:])[:CTX], 7000 + int(r[1:]))
     r = int(r); x = (M.lookup if r % 2 else M.needle)(tok, 200 + r // 2, CTX)[0].tolist()
     return x if r % 2 else x[:-1]
 

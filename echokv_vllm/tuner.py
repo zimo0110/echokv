@@ -30,6 +30,7 @@ class Tuner:
         self.recent: deque = deque(maxlen=WINDOW)  # the setting before each of the last counted checks
         self.failed: deque = deque(maxlen=5 * WINDOW)  # and whether they failed
         self.counted = self.ignored = 0
+        self.quiet = 0  # passes in a row that proved nothing: a server with memory to spare has nothing to search for
 
     def update(self, failed: bool, setting: float, full: bool) -> bool:
         """One result, from a request served at ``setting``, while the cache was ``full`` or not. False: it proved nothing."""
@@ -37,7 +38,9 @@ class Tuner:
         proof = failed or full and setting <= x + step
         if failed and setting < x - LATE * step or not proof and x <= self.base:
             self.ignored += 1
+            self.quiet += not failed
             return False
+        self.quiet = 0
         self.recent.append(x)
         self.failed.append(bool(failed))
         self.counted += 1
@@ -52,7 +55,13 @@ class Tuner:
     @property
     def busy(self) -> bool:
         """Still searching: too few checks yet, or they have moved the setting by more than one step."""
-        return len(self.recent) < WINDOW or abs(self.bits - self.recent[0]) > self.step + 1e-9
+        return self.quiet < WINDOW and (len(self.recent) < WINDOW or abs(self.bits - self.recent[0]) > self.step + 1e-9)
+
+    def restart(self, bits: float) -> None:
+        """Go on from a setting that somebody chose."""
+        self.bits = self.base = min(max(float(bits), self.lowest), self.highest)
+        self.recent.clear()
+        self.quiet = 0
 
     def state(self) -> dict:
         n = len(self.failed)

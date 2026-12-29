@@ -18,6 +18,7 @@ request to the level of the table (``ChunkPool.relative``).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +46,8 @@ def find_table(name: str, model: str) -> str:
     """``auto`` is the shipped table named like the model (without its organisation), if there is one."""
     if name != "auto":
         return name
-    own = model.rstrip("/").split("/")[-1].lower()
+    offline = re.search(r"models--[^/]*--([^/]+)/snapshots/", model + "/")  # vLLM's name for a model when HF_HUB_OFFLINE is set
+    own = (offline[1] if offline else model.rstrip("/").split("/")[-1]).lower()
     if own not in table_names():
         raise ValueError(
             f"ECHOKV_SCORES=auto: no score table for {own}, only {table_names()}. Calibrate once (minutes on a GPU): "
@@ -54,13 +56,13 @@ def find_table(name: str, model: str) -> str:
     return own
 
 
-def safe_bits(name: str, layers: int) -> float | None:
-    """Lowest budget the calibration vouches for: 0 if none beat INT4, None if the table does not say."""
+def safe_bits(name: str, layers: int | None = None) -> float | None:
+    """Lowest budget the calibration vouches for: 0 if none beat INT4, None if the table does not say. ``layers``: of the model, to check."""
     z = {} if name == "generic" else _open(name, layers)
     return float(z["safe_bits"]) if "safe_bits" in z else None
 
 
-def _open(name: str, layers: int) -> dict[str, np.ndarray]:
+def _open(name: str, layers: int | None) -> dict[str, np.ndarray]:
     path = TABLES / f"{name}.npz"
     if not path.exists():
         path = Path(name)
@@ -68,7 +70,7 @@ def _open(name: str, layers: int) -> dict[str, np.ndarray]:
         raise ValueError(f"ECHOKV_SCORES={name}: not a file, 'generic' or one of {table_names()}")
     with np.load(path) as z:
         out = {k: np.asarray(z[k], dtype=np.float64) for k in z.files}
-    if len(out["scores"]) != layers:
+    if layers is not None and len(out["scores"]) != layers:
         raise ValueError(f"score table {path.name} is for {len(out['scores'])} layers, the model has {layers}")
     return out
 

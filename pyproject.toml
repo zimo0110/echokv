@@ -12,6 +12,9 @@ dependencies = ["torch"]
 [project.entry-points."vllm.general_plugins"]
 echokv = "echokv_vllm.plugin:register"
 
+[project.entry-points."vllm.endpoint_plugins"]
+echokv_http = "echokv_vllm.http:Endpoint"
+
 [tool.setuptools.packages.find]
 include = ["echokv_vllm*"]
 

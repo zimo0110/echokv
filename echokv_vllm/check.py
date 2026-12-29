@@ -10,6 +10,10 @@ the two, averaged over the answer. No second model is needed, and clients see no
 * A prompt longer than one chunk reads its earlier chunks from the cache. Then the check's blocks are the last to give up
   precision; otherwise nobody reads them, so they are the first (engine.py tells the workers).
 
+* A client can ask for a check of its own request (``extra_args={"echokv_check": True}``, ``vllm_xargs`` over HTTP). It is reported like the
+  others, but does not move the bits: otherwise a few requests that always fail could take half of the cache away from everybody.
+* An error in a check costs that check, never the server.
+
 This module needs no EchoKV cache: on stock vLLM it shows how close to zero the measurement gets.
 """
 
@@ -56,8 +60,10 @@ class Served:
     request: object
     columns: int | None  # of log-probabilities its client asked for
     task: str
+    asked: bool = False  # for, by its client, instead of picked at random
     ids: list = field(default_factory=list)
     lps: list = field(default_factory=list)
+    void: bool = False  # no check: part of the answer comes from before a reset. It still has log-probabilities to hide
     served_at: np.ndarray = field(default_factory=lambda: np.zeros(4))  # see ``note``, summed over the steps it ran in
 
 
@@ -69,6 +75,7 @@ class Check:
     answer: list[int]
     served: tuple[np.ndarray, np.ndarray]
     source: str
+    asked: bool = False
     served_at: np.ndarray | None = None  # averages of what ``note`` was told while its request ran
     blocks: list[int] = field(default_factory=list)
 
@@ -85,9 +92,13 @@ class Checker:
         self.judge = None  # called with every result: did it drift too far, at which setting, was the cache full (tuner.py)
         self.serving: dict[str, Served] = {}
         self.running: dict[str, Check] = {}
+        self.dropped = False  # checks were ended early: vLLM may still mention them once
         self.done_blocks: list[int] = []
         self.count = self.skipped = 0
         self.results: deque = deque(maxlen=10_000)
+        self.broken = False  # an error was logged
+        if cfg.log:
+            open(cfg.log, "a").close()  # a path that cannot be written should stop the start, not the first check
 
     # -- the served request --------------------------------------------------
 
@@ -99,7 +110,8 @@ class Checker:
         if not (self.rng.random() < self.rate if pick is None else pick):
             return
         if (
-            sp is None or request.mm_features or request.prompt_embeds is not None or request.resumable
+            # An adapter may be gone by the time the check runs, and the workers would fail to load it.
+            sp is None or request.mm_features or request.prompt_embeds is not None or request.resumable or request.lora_request is not None
             or sp.logprob_token_ids or not request.prompt_token_ids
         ):
             self.skipped += 1
@@ -108,12 +120,13 @@ class Checker:
         if columns is None or 0 <= columns < TOP:
             request.sampling_params = sp = copy.copy(sp)  # the caller's own object stays as it is
             sp.logprobs = TOP
-        self.serving[request.request_id] = Served(request, columns, str(extra.get("echokv_task", "")))
+        self.serving[request.request_id] = Served(request, columns, str(extra.get("echokv_task", "")), pick is not None)
 
     def absorb(self, outputs: dict) -> None:
         """Look through a step's ``{client: EngineCoreOutputs}``: keep what checks need, hide what they caused."""
-        if not self.serving and not self.running:
+        if not self.serving and not self.running and not self.dropped:
             return
+        self.dropped = False
         finished = []
         for client in list(outputs):
             outs = outputs[client]
@@ -121,7 +134,7 @@ class Checker:
             for o in outs.outputs:
                 check = self.running.pop(o.request_id, None)
                 if check is not None:
-                    self._finish_check(check, o)
+                    self._try(self._finish_check, check, o)
                     continue
                 kept.append(o)
                 served = self.serving.get(o.request_id)
@@ -139,7 +152,7 @@ class Checker:
             if not kept and outs.finished_requests is None and outs.scheduler_stats is None:
                 del outputs[client]
         for served in finished:
-            self._start_check(served)
+            self._try(self._start_check, served)
 
     def aborted(self, request_ids) -> None:
         """Stop strings end a request this way too: the client saw a complete answer. ``None``: everything was dropped."""
@@ -152,7 +165,30 @@ class Checker:
         for r in [request_ids] if isinstance(request_ids, str) else list(request_ids):
             served = self.serving.pop(r, None)
             if served is not None and served.ids:
-                self._start_check(served)
+                self._try(self._start_check, served)
+
+    def drop(self) -> list[str]:
+        """No checks of anything served so far, e.g. as the weights may change: old answers must not be held against new ones. Returns
+        the checks that vLLM still has to end."""
+        for served in self.serving.values():
+            served.void = True
+        for check in self.running.values():
+            self.done_blocks += check.blocks
+        ids = list(self.running)
+        self.skipped += len(ids)
+        self.dropped |= bool(ids)
+        self.running.clear()
+        return ids
+
+    def _try(self, step, *args) -> None:
+        """This runs inside vLLM's engine loop, where an exception ends the server."""
+        try:
+            step(*args)
+        except Exception:
+            self.skipped += 1
+            if not self.broken:
+                logger.exception("EchoKV: a quality check failed and is skipped. Later ones that fail are only counted (\"skipped\")")
+            self.broken = True
 
     @staticmethod
     def _record(served: Served, o) -> None:
@@ -170,6 +206,9 @@ class Checker:
     # -- the check -------------------------------------------------------------
 
     def _start_check(self, served: Served) -> None:
+        if served.void:
+            self.skipped += 1
+            return
         from vllm.sampling_params import SamplingParams
         from vllm.v1.request import Request
 
@@ -187,11 +226,11 @@ class Checker:
                 temperature=0, max_tokens=1, logprobs=TOP, prompt_logprobs=TOP, ignore_eos=True, detokenize=False,
                 skip_reading_prefix_cache=True,
             ),
-            lora_request=r.lora_request, cache_salt=rid, block_hasher=self.hasher,
+            cache_salt=rid, block_hasher=self.hasher,
         )
         n = served.served_at[0]
-        self.running[rid] = Check(request, served.task, len(r.prompt_token_ids), answer, (ids, lps), r.request_id, served.served_at[1:] / n if n else None)
         self.submit(request)
+        self.running[rid] = Check(request, served.task, len(r.prompt_token_ids), answer, (ids, lps), r.request_id, served.asked, served.served_at[1:] / n if n else None)
 
     def note(self, tokens: dict[str, int], setting: float, full: bool, real: float) -> None:
         """How the step just put together is served: the memory setting in force, whether requests wait for memory, and the bits that
@@ -238,13 +277,13 @@ class Checker:
         kl, changed = drift((ids, lps), c.served)
         r = {
             "request": c.source, "task": c.task, "prompt_tokens": c.prompt, "tokens": len(kl), "kl": float(kl.mean()),
-            "kl_max": float(kl.max()), "changed": int(changed.sum()), "over": bool(kl.mean() > self.cfg.limit),
+            "kl_max": float(kl.max()), "changed": int(changed.sum()), "over": not kl.mean() <= self.cfg.limit,  # NaN is no pass
             "bits": self.bits(), "time": time.time(),
         }
         if c.served_at is not None:
             setting, full, real = map(float, c.served_at)
             r |= {"served_at": setting, "cache_full": full, "real_bits": real}
-            if self.judge is not None:
+            if self.judge is not None and not c.asked:
                 r["counted"] = self.judge(r["over"], setting, full >= 0.5)
         self.count += 1
         self.results.append(r)
@@ -275,6 +314,6 @@ class Checker:
 
         tasks = sorted({r["task"] for r in results})
         return {
-            **of(results), "limit": self.cfg.limit, "by_task": {t: of([r for r in results if r["task"] == t]) for t in tasks},
+            **of(results), "total": self.count, "recent": of(results[-50:]), "limit": self.cfg.limit, "by_task": {t: of([r for r in results if r["task"] == t]) for t in tasks},
             "serving": len(self.serving), "waiting": len(self.running), "skipped": self.skipped,
         }

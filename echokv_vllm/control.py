@@ -99,11 +99,12 @@ def _engine(llm, method: str, *args):
     return client.call_utility(method, *args) if core is None else getattr(core, method)(*args)
 
 
-def set_bits(llm, bits: float) -> dict:
+def set_bits(llm, bits: float | None) -> dict:
     """Change the average bits per value while the server runs, from ``ECHOKV_MEM_BITS`` to 8: more bits, fewer tokens
     fit. Takes the ``LLM``, not a model. Returns at once; the change is complete when ``changing`` is False in
-    ``engine_state(llm)["capacity"]``, which needs some running requests to finish if the cache is full."""
-    return _engine(llm, "echokv_set_bits", float(bits))
+    ``engine_state(llm)["capacity"]``, which needs some running requests to finish if the cache is full. With ECHOKV_AUTO the
+    setting stays pinned until ``set_bits(llm, None)`` lets the checks decide again. Over HTTP: http.py."""
+    return _engine(llm, "echokv_set_bits", None if bits is None else float(bits))
 
 
 def engine_state(llm) -> dict:

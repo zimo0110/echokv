@@ -7,8 +7,11 @@ against stock vLLM: KL(stock || config) over the top 20 tokens. The server knows
 percent of the requests, which this compares with the truth too.
 
 The promise: at most a tenth of the requests drift more than the limit, once the server has had time to adapt (second half of each phase).
+With the few dozen checks of a phase, the share still swings by about 6 points around that, so at most 15% counts as kept. The report also
+says what the first requests after each change get, before the server can know. All requests ask for 20 log-probabilities, which only checked ones
+would need in production: every configuration pays that alike.
 
-    python evaluation/serving/echokv_auto_bench.py --configs stock echokv-int4 echokv-3bit-live-auto echokv-auto echokv-auto-tight --out auto.json
+    python evaluation/serving/echokv_auto_bench.py --configs stock echokv-int4 echokv-4bit-live-auto echokv-auto echokv-auto-low --out auto.json
 """
 
 from __future__ import annotations
@@ -26,7 +29,8 @@ from echokv_common import CONFIGS, is_echokv, kv_cache_bytes
 
 TOP = 20
 PHASES = ("articles", "math and chat", "articles again")
-LIMITS = (0.003, 0.0015)
+LIMITS = (0.0015, 0.002, 0.003)
+KEPT = 0.15
 
 
 def make_jobs(args) -> list:
@@ -76,6 +80,8 @@ def child(args) -> None:
             kw["attention_config"] = {"backend": "CUSTOM"}
     with open(args.jobs) as f:
         jobs = json.load(f)
+    if "BENCH_KV_DTYPE" in os.environ:  # vLLM's own compressed caches
+        kw["kv_cache_dtype"] = os.environ["BENCH_KV_DTYPE"]
     llm = LLM(model=args.model, dtype=args.dtype, max_model_len=args.context * 2 + args.answer * 2, block_size=64, max_num_seqs=args.clients,
               kv_cache_memory_bytes=kv_cache_bytes(args.child_config, args.kv_cache_gib, args.model, args.clients), enable_prefix_caching=False,
               enforce_eager=args.enforce_eager, logits_processors=["echokv_force:ForceTokens"], **kw)
@@ -144,6 +150,13 @@ def drifts(ref, new, sizes) -> list[float]:
     return [float(x.mean()) for x in np.split(kl, np.cumsum(sizes)[:-1])]
 
 
+def interval(over: np.ndarray, block: int = 20) -> list[float]:
+    """90% bootstrap interval of a share. Whole runs of neighbours are drawn, as those may come from one article."""
+    parts = [over[i : i + block].mean() for i in range(0, len(over), block)]
+    draws = np.random.default_rng(0).choice(parts, (2000, len(parts))).mean(1)
+    return [float(x) for x in np.quantile(draws, (0.05, 0.95))]
+
+
 def rows(name: str, r: dict, limit: float) -> list[dict]:
     """One per phase."""
     phase, ended, tokens = (np.array(r[k]) for k in ("phase", "ended", "tokens"))
@@ -157,26 +170,35 @@ def rows(name: str, r: dict, limit: float) -> list[dict]:
         late = [t["bits"] for t in r["track"] if ended[half].min() <= t["time"] <= ended[half].max()]
         out.append({"phase": title, "over_all": None if kl is None else float((kl[mine] > limit).mean()),
                     "over": None if kl is None else float((kl[half] > limit).mean()), "kl": None if kl is None else float(kl[half].mean()),
+                    "interval": None if kl is None else interval(kl[half] > limit), "first": None if kl is None else float((kl[mine[:100]] > limit).mean()),
                     "bits": float(np.mean(late)) if late else None, "bits_range": [min(bits), max(bits)] if bits else None,
                     "requests_s": float(inside.sum() / (b - a)), "tokens_s": float(tokens[inside].sum() / (b - a))})
     return out
 
 
 def report(results: dict) -> str:
-    out = []
     n = len(next(r for r in results.values() if "phase" in r)["phase"]) // len(PHASES)
+    pct = lambda x: "" if x is None else f"{x:.0%}"  # noqa: E731
+    fine = {k: r for k, r in results.items() if "error" not in r}
+    out = [f"{n} requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).", "",
+           "| config | KV tokens | " + " | ".join(f"{p}: tokens/s, bits, drift x 1000" for p in PHASES) + " | all requests, s | preempted |",
+           "|---|---:|" + "---:|" * (len(PHASES) + 2)]
+    for name, r in results.items():
+        if "error" in r:
+            out.append(f"| {name} | FAILED ({r['error']}) |")
+            continue
+        cells = [f"{x['tokens_s']:,.0f}, {'-' if x['bits'] is None else format(x['bits'], '.2f')}, {'-' if x['kl'] is None else format(x['kl'] * 1e3, '.2f')}"
+                 for x in rows(name, r, 1)]
+        out.append(f"| {name} | {r['kv_capacity_tokens']:,} | " + " | ".join(cells) + f" | {max(r['ended']):.0f} | {r['track'][-1]['preempted'] if r['track'] else ''} |")
     for limit in LIMITS:
-        out += [f"Limit {limit:g} (KL, nats per token); {n} requests per phase, the second half of each counts for quality", "",
-                "| config | " + " | ".join(f"{p}: over the limit / bits / requests per s" for p in PHASES) + " | all requests, s | preempted |",
-                "|---|" + "---:|" * (len(PHASES) + 2)]
-        for name, r in results.items():
-            if "error" in r:
-                out.append(f"| {name} | FAILED ({r['error']}) |")
-                continue
-            cells = [f"{'' if x['over'] is None else format(x['over'], '.0%')} / {'' if x['bits'] is None else format(x['bits'], '.2f')} / {x['requests_s']:.2f}"
-                     for x in rows(name, r, limit)]
-            out.append(f"| {name} | " + " | ".join(cells) + f" | {max(r['ended']):.0f} | {r['track'][-1]['preempted'] if r['track'] else ''} |")
-        out.append("")
+        out += ["", f"Requests that drift more than {limit:g} nats per token: second half of each phase (90% interval), and the first 100 requests after the change", "",
+                "| config | " + " | ".join(PHASES) + f" | at most {KEPT:.0%} everywhere |", "|---|" + "---:|" * (len(PHASES) + 1)]
+        for name, r in fine.items():
+            if "kl" in r and name != "stock":
+                x = rows(name, r, limit)
+                out.append(f"| {name} | " + " | ".join(f"{pct(y['over'])} ({pct(y['interval'][0])[:-1]}-{pct(y['interval'][1])}), first {pct(y['first'])}" for y in x)
+                           + f" | {'yes' if all(y['over'] <= KEPT for y in x) else 'no'} |")
+    out.append("")
     checks = [(n, r) for n, r in results.items() if r.get("checks")]
     if checks:
         out += ["| the server's own checks | checks | their mean KL x 1000 | the same requests against stock | verdicts that agree |", "|---|---:|---:|---:|---:|"]
@@ -192,11 +214,11 @@ def main() -> None:
     p.add_argument("--model", default="unsloth/Llama-3.1-8B-Instruct")
     p.add_argument("--dtype", default="bfloat16")
     p.add_argument("--kv-cache-gib", type=float, default=8)
-    p.add_argument("--configs", nargs="+", default=["stock", "echokv-int4", "echokv-3bit-live-auto", "echokv-auto", "echokv-auto-tight"])
-    p.add_argument("--requests", type=int, default=600, help="per phase")
-    p.add_argument("--clients", type=int, default=160)
-    p.add_argument("--context", type=int, default=3072, help="tokens per prompt, on average (half to one and a half times)")
-    p.add_argument("--answer", type=int, default=192, help="tokens per answer, likewise")
+    p.add_argument("--configs", nargs="+", default=["stock", "echokv-int4", "echokv-3.5bit-live-auto", "echokv-4bit-live-auto", "echokv-auto-low", "echokv-auto"])
+    p.add_argument("--requests", type=int, default=700, help="per phase")
+    p.add_argument("--clients", type=int, default=256)
+    p.add_argument("--context", type=int, default=1024, help="tokens per prompt, on average (half to one and a half times)")
+    p.add_argument("--answer", type=int, default=512, help="tokens per answer, likewise")
     p.add_argument("--enforce-eager", action="store_true")
     p.add_argument("--out", default="echokv_auto.json")
     p.add_argument("--jobs")

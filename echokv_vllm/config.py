@@ -6,9 +6,10 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
     ECHOKV_ENABLE           1 to install the backend (see plugin.py)
     ECHOKV_AUTO             1 to let the server find its own memory setting: it checks some requests against full precision
                             and moves the average bits so that at most a tenth of them drift more than ECHOKV_CHECK_LIMIT
-                            (tuner.py). Everything below then has a default that suits this: ECHOKV_MEM_BITS=3 (the lowest
-                            it may go), ECHOKV_START_BITS=4, ECHOKV_SCORES=auto with ECHOKV_LIVE=1 (or "generic" without, for
-                            a model that has no table), ECHOKV_CHECK_RATE=0.02 (five times that while the bits still move)
+                            (tuner.py). Everything below then has a default that suits this: ECHOKV_MEM_BITS, the lowest it may
+                            go, is what the model's calibration vouches for (3.5 for the shipped tables, 4 without a table);
+                            ECHOKV_START_BITS=4; ECHOKV_SCORES=auto with ECHOKV_LIVE=1 (or "generic" without, for a model that
+                            has no table); ECHOKV_CHECK_RATE=0.02 (five times that while the bits still move)
     ECHOKV_AUTO_SHARE       share of requests that may drift more than the limit (default 0.1)
     ECHOKV_MEM_BITS         memory budget, average bits/element over all layers: anything from
                             2 to 8, e.g. 3.5 (default 4, or ECHOKV_FIXED_BITS when that is set)
@@ -51,7 +52,8 @@ Quality checks on live traffic (check.py). They also work on stock vLLM, with EC
 
     ECHOKV_CHECK_RATE       share of requests to check, e.g. 0.01 (default: unset, no checks at all). A request can ask for
                             a check or refuse it with ``extra_args={"echokv_check": True}``; 0 checks only those
-    ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.003). Only counted, unless ECHOKV_AUTO=1
+    ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.002: 7-8B models at INT4 mostly
+                            drift more, at 3.5 bits live mostly less). Only counted, unless ECHOKV_AUTO=1
     ECHOKV_CHECK_LOG        append every result to this file, one JSON object per line
     ECHOKV_CHECK_EVERY      a line in the server's log every so many checks (default 20)
     ECHOKV_CHECK_SEED       which requests are picked (default: at random)
@@ -64,11 +66,23 @@ configs at startup (kernels/tune.py).
 
 from __future__ import annotations
 
+import difflib
+import logging
 import os
 from dataclasses import dataclass, field
 
 from echokv_vllm.controller import ControllerParams
 from echokv_vllm.quant import SUPPORTED_BITS
+
+logger = logging.getLogger("vllm.echokv")
+
+FLAGS = ("ENABLE", "AUTO", "LIVE", "FROZEN", "HOST_EVICTED", "CUDAGRAPH", "CHECK_HOST_SLOTS", "AUTOTUNE", "DISABLE_TRITON", "ANY_VLLM")
+NAMES = FLAGS + (
+    "AUTO_SHARE", "AUTO_FLOOR", "MEM_BITS", "SCORES", "LIVE_INTERVAL", "INIT_BITS", "MAX_BITS", "FIXED_BITS", "TAU0", "L0", "TAU_SCALING", "ALPHA",
+    "CANARY_INTERVAL", "KREF_WINDOW", "CANARY_MAX_Q", "K_GROUP", "V_GROUP", "RESIDUAL_SLOTS", "START_BITS", "HOST_GIB",
+    "CHECK_RATE", "CHECK_LIMIT", "CHECK_LOG", "CHECK_EVERY", "CHECK_SEED",
+    "GPU_UTIL", "OUT", "TAU_BUDGET", "VLLM_PLUGIN", "WARMUP_JSONL",  # the benchmarks' own
+)
 
 
 @dataclass(frozen=True)
@@ -94,10 +108,23 @@ class EchoKVConfig:
 @dataclass(frozen=True)
 class CheckConfig:
     rate: float = 0.0
-    limit: float = 0.003
+    limit: float = 0.002
     log: str | None = None
     every: int = 20
     seed: int | None = None
+
+
+def check_names() -> None:
+    """A misspelled setting would otherwise do nothing, silently."""
+    for name in os.environ:
+        if name.startswith("ECHOKV_") and name[7:] not in NAMES:
+            near = difflib.get_close_matches(name[7:], NAMES, 1)
+            logger.warning("EchoKV: there is no setting %s%s", name, f". Did you mean ECHOKV_{near[0]}?" if near else "")
+    for name in FLAGS:
+        if os.environ.get(f"ECHOKV_{name}", "") not in ("", "0", "1"):
+            raise ValueError(f"ECHOKV_{name} must be 0 or 1, got {os.environ[f'ECHOKV_{name}']}")
+    if _get("ECHOKV_AUTO", "0", str) == "1" and _get("ECHOKV_ENABLE", "0", str) != "1":
+        raise ValueError("ECHOKV_AUTO=1 needs ECHOKV_ENABLE=1")
 
 
 def _get(name: str, default, cast):
@@ -120,7 +147,7 @@ def load_check() -> CheckConfig | None:
     if rate is None:
         return None
     cfg = CheckConfig(
-        rate=rate, limit=_get("ECHOKV_CHECK_LIMIT", 0.003, float), log=_get("ECHOKV_CHECK_LOG", None, str),
+        rate=rate, limit=_get("ECHOKV_CHECK_LIMIT", CheckConfig.limit, float), log=_get("ECHOKV_CHECK_LOG", None, str),
         every=_get("ECHOKV_CHECK_EVERY", 20, int), seed=_get("ECHOKV_CHECK_SEED", None, int),
     )
     if not 0 <= rate <= 1 or cfg.limit <= 0 or cfg.every < 1:
@@ -132,8 +159,9 @@ def load_config() -> EchoKVConfig:
     fixed, tune = _get("ECHOKV_FIXED_BITS", None, int), auto()
     if tune and fixed is not None:
         raise ValueError("ECHOKV_AUTO moves the bits and ECHOKV_FIXED_BITS pins them: set one")
+    # AUTO_FLOOR: not for users. Set by plugin.py, which knows the model, for all of vLLM's processes to read.
     # A pinned tier with no explicit budget gets a budget that holds it.
-    mem_bits = _get("ECHOKV_MEM_BITS", 3 if tune else 4 if fixed is None else max(fixed, 2), float)
+    mem_bits = _get("ECHOKV_MEM_BITS", _get("ECHOKV_AUTO_FLOOR", 4, float) if tune else 4 if fixed is None else max(fixed, 2), float)
     scores = _get("ECHOKV_SCORES", "auto" if tune else None if mem_bits in (2, 4, 6, 8) or fixed is not None else "generic", str)
     if scores is not None and fixed is not None:
         raise ValueError("ECHOKV_SCORES chooses tiers and ECHOKV_FIXED_BITS pins them: set one")

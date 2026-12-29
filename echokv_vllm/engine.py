@@ -19,9 +19,11 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from functools import partial
 
 from vllm.v1.core.sched.request_queue import SchedulingPolicy
+from vllm.v1.request import RequestStatus
 
 from echokv_vllm import capacity
 from echokv_vllm.check import Checker
@@ -30,6 +32,7 @@ from echokv_vllm.tuner import Tuner
 
 logger = logging.getLogger("vllm.echokv")
 
+REMIND = 600  # seconds between warnings that the limit cannot be held
 SPARE = 4  # blocks each running request may still grow by before a block is taken out of use
 
 
@@ -190,6 +193,8 @@ class EchoKVScheduler:
         super().__init__(*args, **kwargs)
         cfg, check = load_config() if _enabled() else None, load_check()
         groups = self.kv_cache_config.kv_cache_groups
+        if cfg is not None:
+            _check_backend(self.vllm_config)
         self.echokv_capacity = None
         if cfg is not None and cfg.priced and cfg.controller.fixed_bits is None and len(groups) == 1:
             self.echokv_capacity = Capacity(self, cfg, groups[0].kv_cache_spec)
@@ -211,7 +216,7 @@ class EchoKVScheduler:
             self.echokv_check = Checker(check, super().add_request, whole)
             if self.echokv_capacity is not None:
                 self.echokv_check.bits = lambda: self.echokv_capacity.bits
-        self.echokv_tuner = None
+        self.echokv_tuner, self.echokv_held, self.echokv_warned = None, False, -math.inf
         if cfg is not None and cfg.auto_share is not None:
             cap = self.echokv_capacity
             if cap is None:
@@ -219,12 +224,27 @@ class EchoKVScheduler:
             self.echokv_tuner = Tuner(cap.bits, cap.mem_bits, cfg.auto_share, highest=cap.highest())
             self.echokv_check.judge, self.echokv_check.submit = self._judge, self._check_next
             self._search()
+            logger.info(
+                "EchoKV sets its own bits: from %g, never below %g. At most %.0f%% of requests may drift more than %g nats per token from full precision; "
+                "%g%% are checked, five times as many while the bits move. The cache holds %d tokens now, %d at the lowest setting.", cap.bits, cap.mem_bits,
+                100 * cfg.auto_share, check.limit, 100 * check.rate, cap.state()["tokens"], (cap.n - 1) * cap.bs)
+            if self.cache_config.enable_prefix_caching and not cfg.host_gib:
+                logger.warning(
+                    "EchoKV: prefix caching is on and ECHOKV_HOST_GIB is not set. Cached prompts that nobody reads give up precision for good, so a later "
+                    "question about them can be answered worse than with INT4. Set ECHOKV_HOST_GIB (CPU memory per GPU, e.g. 16) to get it back.")
 
     # -- ECHOKV_AUTO: the checks' results move the bits ------------------------------
 
     def _judge(self, failed: bool, setting: float, full: bool) -> bool:
+        if self.echokv_held:  # somebody pinned the bits
+            return False
         counted = self.echokv_tuner.update(failed, setting, full)
         self._search()
+        if self.echokv_tuner.state()["stuck"] and time.monotonic() - self.echokv_warned > REMIND:
+            self.echokv_warned = time.monotonic()
+            logger.warning("EchoKV: the quality limit cannot be held: %.0f%% of the last checks drifted too far, and %g bits is the most this cache allows. "
+                           "Raise ECHOKV_CHECK_LIMIT if that is acceptable, or serve this model without EchoKV.",
+                           100 * self.echokv_tuner.state()["failing"], self.echokv_tuner.highest)
         return counted
 
     def _search(self) -> None:
@@ -242,6 +262,8 @@ class EchoKVScheduler:
 
     def _tune(self) -> None:
         cap, tuner = self.echokv_capacity, self.echokv_tuner
+        if self.echokv_held:
+            return
         bits = min(max(math.ceil(10 * tuner.bits - 1e-6) / 10, cap.mem_bits), 8.0)  # in steps, so that blocks do not go back and forth
         if bits != cap.bits:
             t = tuner.state()
@@ -314,8 +336,11 @@ class EchoKVScheduler:
 
     def reset_prefix_cache(self, *args, **kwargs) -> bool:
         reset = partial(super().reset_prefix_cache, *args, **kwargs)
+        # The weights may be about to change.
         if self.echokv_host is not None:
-            self.echokv_host.clear()  # the weights may be about to change
+            self.echokv_host.clear()
+        if self.echokv_check is not None and (checks := self.echokv_check.drop()):
+            super().finish_requests(checks, RequestStatus.FINISHED_ABORTED)
         return reset() if self.echokv_capacity is None else self.echokv_capacity.all_free(reset)
 
 
@@ -340,16 +365,19 @@ def _attach(engine):
     return s
 
 
-def _set_bits(engine, bits: float) -> dict:
-    cap = getattr(_attach(engine), "echokv_capacity", None)
+def _set_bits(engine, bits: float | None) -> dict:
+    s = _attach(engine)
+    cap, tuner = getattr(s, "echokv_capacity", None), getattr(s, "echokv_tuner", None)
     if cap is None:
         raise ValueError("changing the bits needs ECHOKV_ENABLE=1 and tiers chosen by price (ECHOKV_SCORES), not pinned ones")
-    cap.set(bits)
-    tuner = engine.scheduler.echokv_tuner
-    if tuner is not None:  # it goes on from here
-        tuner.bits = tuner.base = min(max(float(bits), tuner.lowest), tuner.highest)
-        tuner.recent.clear()
-        engine.scheduler._search()
+    if bits is None and tuner is None:
+        raise ValueError("without ECHOKV_AUTO=1 nothing else decides about the bits: give a number")
+    if bits is not None:
+        cap.set(bits)
+    if tuner is not None:
+        s.echokv_held = bits is not None
+        tuner.restart(cap.bits)
+        s._search()
     return cap.state()
 
 
@@ -357,7 +385,17 @@ def _engine_state(engine) -> dict:
     s = _attach(engine)
     cap, check, host = (getattr(s, name, None) for name in ("echokv_capacity", "echokv_check", "echokv_host"))
     tuner = getattr(s, "echokv_tuner", None)
-    return {"tuner": tuner and tuner.state(), "capacity": cap and cap.state(), "check": check and check.summary(), "host": host and host.state()}
+    return {"tuner": tuner and {**tuner.state(), "held": s.echokv_held}, "capacity": cap and cap.state(), "check": check and check.summary(), "host": host and host.state()}
+
+
+def _check_backend(vllm_config) -> None:
+    """This side takes blocks out of use and trusts the workers to do something with them, so they had better run EchoKV."""
+    from vllm.platforms import current_platform
+    from vllm.v1.attention.backends.registry import AttentionBackendEnum
+
+    backend = vllm_config.attention_config.backend
+    if not current_platform.is_cpu() and backend != AttentionBackendEnum.CUSTOM:
+        raise ValueError(f"ECHOKV_ENABLE=1, but vLLM uses the attention backend {backend and backend.name}: start it with --attention-backend CUSTOM")
 
 
 def _enabled() -> bool:

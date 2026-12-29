@@ -134,6 +134,14 @@ def tasks(out: str) -> None:
         print("\n## Answers with a full cache\n\n" + report(d["results"]))
 
 
+def auto(out: str) -> None:
+    d = load(out, "auto")
+    if d:
+        from echokv_auto_bench import report
+
+        print("\n## A server that sets its own bits\n\n" + report(d["results"]))
+
+
 def main() -> None:
     out = sys.argv[1]
     print(f"# EchoKV vs stock vLLM: {os.path.basename(os.path.normpath(out))}")
@@ -142,7 +150,7 @@ def main() -> None:
         if os.path.exists(path):
             with open(path) as f:
                 print("\n```\n" + f.read().strip() + "\n```")
-    for section in (kernels, throughput, serving, profile, quality, tasks):
+    for section in (kernels, throughput, serving, profile, quality, tasks, auto):
         section(out)
 
 

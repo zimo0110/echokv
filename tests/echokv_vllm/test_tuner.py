@@ -1,13 +1,14 @@
 """The bits follow the checks (tuner.py, ECHOKV_AUTO): the rule alone, in a simulated server, and in real vLLM."""
 
 import json
+import logging
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from echokv_vllm.config import load_check, load_config
+from echokv_vllm.config import check_names, load_check, load_config
 from echokv_vllm.tuner import WINDOW, Tuner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -78,10 +79,14 @@ def test_a_simulated_server_keeps_the_limit_and_the_morning_rush_is_not_served_b
 def test_one_switch(monkeypatch):
     monkeypatch.setenv("ECHOKV_AUTO", "1")
     assert load_check() is None and load_config().auto_share is None  # not without EchoKV
+    with pytest.raises(ValueError, match="needs ECHOKV_ENABLE"):
+        check_names()
     monkeypatch.setenv("ECHOKV_ENABLE", "1")
     c = load_config()
-    assert (c.mem_bits, c.start_bits, c.scores, c.priced, c.live, c.auto_share) == (3, 4, "auto", True, True, 0.1)
+    assert (c.mem_bits, c.start_bits, c.scores, c.priced, c.live, c.auto_share) == (4, 4, "auto", True, True, 0.1)
     assert load_check().rate == 0.02
+    monkeypatch.setenv("ECHOKV_AUTO_FLOOR", "3.5")  # from plugin.py
+    assert (load_config().mem_bits, load_config().start_bits) == (3.5, 4)
     monkeypatch.setenv("ECHOKV_MEM_BITS", "5")
     monkeypatch.setenv("ECHOKV_SCORES", "generic")
     c = load_config()
@@ -96,6 +101,36 @@ def test_one_switch(monkeypatch):
         load_config()
 
 
+def test_the_floor_is_what_the_calibration_vouches_for(monkeypatch):
+    from echokv_vllm.plugin import auto_floor
+
+    offline = "/cache/hub/models--Qwen--Qwen3-8B/snapshots/0123abc"
+    assert [auto_floor(m) for m in ("unsloth/Llama-3.1-8B-Instruct", offline, "someone/unknown")] == [3.5, 3.5, 4]
+    monkeypatch.setenv("ECHOKV_SCORES", "generic")
+    assert auto_floor("Qwen/Qwen3-8B") == 4
+
+
+def test_a_misspelled_setting_is_reported(monkeypatch, caplog):
+    monkeypatch.setenv("ECHOKV_CHEK_LIMIT", "0.001")
+    with caplog.at_level("WARNING", logger="vllm.echokv"):
+        logging.getLogger("vllm.echokv").addHandler(caplog.handler)
+        check_names()
+    assert "Did you mean ECHOKV_CHECK_LIMIT?" in caplog.text
+    monkeypatch.setenv("ECHOKV_ENABLE", "true")
+    with pytest.raises(ValueError, match="must be 0 or 1"):
+        check_names()
+
+
+def test_a_server_with_room_to_spare_stops_searching():
+    t = Tuner(4, 3)
+    for _ in range(WINDOW):
+        assert t.busy
+        t.update(False, 4, False)
+    assert not t.busy and t.counted == 0
+    t.update(False, 4, True)  # now it has something to learn
+    assert t.busy
+
+
 # -- real vLLM ------------------------------------------------------------------------------
 
 
@@ -108,7 +143,7 @@ def test_the_server_finds_its_own_setting(tmp_path):
 
     texts = [[x[i : i + 150], x[i + 150 : i + 174]] for p, f in jobs(50) for x in [p + f] for i in (0, 200)]
     a = {"mib": 8, "queue": 6, "jobs": texts}
-    env = {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1", "ECHOKV_CHECK_RATE": "1", "ECHOKV_CHECK_HOST_SLOTS": "1"}
+    env = {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1", "ECHOKV_MEM_BITS": "3", "ECHOKV_CHECK_RATE": "1", "ECHOKV_CHECK_HOST_SLOTS": "1"}
     res = drive(tmp_path, "tune", {name: {**a, "env": {**env, "ECHOKV_CHECK_LIMIT": x}} for name, x in (("loose", "5"), ("tight", "0.004"))})
     for name, r in res.items():
         steps = np.array(r["steps"], float)
@@ -120,3 +155,70 @@ def test_the_server_finds_its_own_setting(tmp_path):
         busy = steps[(steps[:, 5] == 0) & (steps[:, 3] < 6)]
         print(" believed / stored bits:", busy[:, 3].mean().round(2), busy[:, 4].mean().round(2), len(busy))
     assert res["loose"]["tuner"]["bits"] == 3 and res["tight"]["tuner"]["bits"] > 4.5
+
+
+@pytest.mark.slow
+def test_over_http(tmp_path):
+    """``vllm serve`` as a user starts it: the state, the numbers for Prometheus, and pinning the bits."""
+    pytest.importorskip("vllm")
+    import os
+    import socket
+    import subprocess
+    import time
+    import urllib.error
+    import urllib.request
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {**os.environ, "ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1", "ECHOKV_CHECK_RATE": "1", "VLLM_PLUGINS": "echokv,echokv_http"}
+    log = open(tmp_path / "server.txt", "w")
+    model = "Qwen/Qwen2.5-0.5B-Instruct"
+    server = subprocess.Popen([str(Path(sys.executable).with_name("vllm")), "serve", model, "--port", str(port), "--max-model-len", "512", "--block-size", "64",
+                               "--kv-cache-memory-bytes", str(2**26), "--max-num-seqs", "4", "--enforce-eager",
+                               *(["--gpu-memory-utilization", os.environ.get("ECHOKV_GPU_UTIL", "0.3")] if _cuda() else [])],
+                              env=env, stdout=log, stderr=subprocess.STDOUT)
+
+    def call(path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", data, {"Content-Type": "application/json"}), timeout=60) as r:
+            text = r.read().decode()
+        return text if path.endswith("metrics") else json.loads(text)
+
+    said = lambda: (tmp_path / "server.txt").read_text()  # noqa: E731
+    try:
+        end = time.monotonic() + 300
+        while True:
+            assert server.poll() is None and time.monotonic() < end, said()[-3000:]
+            try:
+                if call("/v1/models"):
+                    break
+            except (urllib.error.URLError, OSError):
+                time.sleep(1)
+        ask = {"model": model, "prompt": "The capital of France is", "max_tokens": 12, "temperature": 0}
+        answer = call("/v1/completions", ask)
+        assert "Paris" in answer["choices"][0]["text"] and answer["choices"][0]["logprobs"] is None
+        for _ in range(60):
+            state = call("/echokv")
+            if state["check"]["total"]:
+                break
+            time.sleep(0.5)
+        assert state["check"]["total"] == 1 and state["tuner"]["lowest"] == 4 and not state["tuner"]["held"]
+        assert "echokv_checks_total 1\n" in call("/echokv/metrics") and "echokv_bits 4\n" in call("/echokv/metrics")
+        assert call("/echokv/bits", {"bits": 6})["bits"] == 6 and call("/echokv")["tuner"]["held"]
+        assert call("/v1/completions", ask)["choices"][0]["text"] == answer["choices"][0]["text"]
+        for bad in ({"bits": 20}, {"bits": "many"}, {}, []):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                call("/echokv/bits", bad)
+            assert e.value.code == 400
+        assert call("/echokv/bits", {"bits": None}) and not call("/echokv")["tuner"]["held"]
+        assert "EchoKV sets its own bits" in said() and "ECHOKV_HOST_GIB is not set" in said()
+    finally:
+        server.terminate()
+        server.wait(60)
+
+
+def _cuda() -> bool:
+    import torch
+
+    return torch.cuda.is_available()

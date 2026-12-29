@@ -213,6 +213,62 @@ def test_checker_after_an_abort():
     assert len(sent) == 1 and not c.serving and not c.running
 
 
+def served_and_checked(c, rid="a", damage=0.0, **sp):
+    """One request through the checker, one token long. Returns its check's request."""
+    from vllm.v1.engine import EngineCoreOutputs, FinishReason
+
+    torch.manual_seed(0)
+    ids, lps = top20(torch.randn(1, 100))
+    c.arrived(r := request(rid, [1, 2, 3], 1, **sp))
+    r.append_output_token_ids(int(ids[0, 0]))
+    c.note({rid: 1}, 4.0, True, 4.0)
+    c.absorb({0: EngineCoreOutputs(outputs=[output(rid, [int(ids[0, 0])], (ids, lps - damage), FinishReason.LENGTH)])})
+    check = next(iter(c.running), None)
+    if check:
+        c.absorb({0: EngineCoreOutputs(outputs=[output(check, [9], (ids, lps), FinishReason.LENGTH)])})
+    return check
+
+
+def test_only_requests_picked_at_random_move_the_bits():
+    """Otherwise a client could ask for checks of requests that always fail, and take the cache away from the others."""
+    from echokv_vllm.check import Checker
+
+    c, told = Checker(CheckConfig(rate=0), lambda r: None), []
+    c.judge = lambda failed, setting, full: told.append(failed) or True
+    assert served_and_checked(c, extra_args={"echokv_check": True}) and c.count == 1 and not told
+    c.rate = 1
+    assert served_and_checked(c, "b") and c.count == 2 and told == [False]
+    assert served_and_checked(c, "c", damage=np.nan) and told == [False, True]  # NaN is no pass
+
+
+def test_an_error_in_a_check_does_not_reach_the_server(tmp_path):
+    from echokv_vllm.check import Checker
+
+    with pytest.raises(OSError):  # known at the start
+        Checker(CheckConfig(rate=1, log=str(tmp_path / "missing" / "log")), None)
+    (tmp_path / "logs").mkdir()
+    c = Checker(CheckConfig(rate=1, log=str(tmp_path / "logs" / "log")), lambda r: None)
+    (tmp_path / "logs" / "log").unlink()
+    (tmp_path / "logs").rmdir()
+    assert served_and_checked(c) and c.skipped == 1 and not c.running  # writing the log failed
+
+    def full(request):
+        raise RuntimeError
+
+    c.submit = full
+    assert not served_and_checked(c, "b") and c.skipped == 2 and not c.running
+
+
+def test_requests_with_an_adapter_are_not_checked():
+    from echokv_vllm.check import Checker
+
+    c = Checker(CheckConfig(rate=1), None)
+    r = request("a", [1, 2])
+    r.lora_request = object()
+    c.arrived(r)
+    assert not c.serving and c.skipped == 1 and r.sampling_params.logprobs is None
+
+
 def test_check_blocks_give_up_precision_first_only_if_nobody_reads_them():
     from echokv_vllm.check import Check, Checker
 

@@ -48,6 +48,8 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261228_183105/` | 1x H100 80GB HBM3 | the same with the CPU-memory tier, commit `64b9a3b` | **stopped after the tests, no benchmarks**: 279 unit, 10 real-vLLM and 9 of 10 `tune_*` tests passed; the client test's last line was too strict; cost about $0.63 |
 | `20261228_184018/` | 1x H100 80GB HBM3 | setup drop out1k_kept again, commit `73c0c43`; copies still up to INT8 | all ran; INT4 + CPU memory beat 3.5 bits live on dropped documents; cost about $1.42 |
 | `20261228_200024/` | 1x H100 80GB HBM3 | setup drop again with copies at INT4 at most, 12 and 16 GiB, commit `81b2ad3` | all ran; 3.5 bits live keeps 60% / 80% of dropped documents, INT4 88% / 95%; cost about $1.06 |
+| `20261228_220907/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup auto (nine configurations), commit `b1dffbe` | ECHOKV_AUTO works, but changes of the bits never completed under load (fixed since); `echokv-int4` crashed in the benchmark; cost $3.99 |
+| `20261228_231926/` | 1x H100 80GB HBM3 | the same with the fix, 260 requests per phase, commit `a0a8df9` | stock and `echokv-auto-low` ran, `echokv-int4` cut off by the time limit; cost $0.92 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

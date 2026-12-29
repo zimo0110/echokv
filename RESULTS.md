@@ -48,6 +48,49 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## A server that sets its own bits (2026-12-28, one H100, Llama-3.1-8B)
+
+`ECHOKV_ENABLE=1 ECHOKV_AUTO=1`: the server checks some requests against full precision and moves its own memory setting. `evaluation/serving/echokv_auto_bench.py`: more clients than the 8 GiB cache holds, 1K in / 512 out on average,
+articles, then worked math and chats, then other articles. The answers are the texts' real continuations, and the drift of **every** request is measured against stock vLLM, which the server knows nothing about.
+
+**It works on a GPU, is faster than vLLM's own 4-bit caches and drifts 6-8x less than they do. It has not beaten a fixed 4 bits chosen well, and it missed the quality mark we set before the run in one of three phases.**
+
+First run, `20261228_220907/`, commit `b1dffbe`, 600 requests per phase. This run had the bug described below:
+
+| same 8 GiB of cache | tokens per second (in and out) | vs stock | drift, KL x 1000 | worst request |
+|---|---:|---:|---:|---:|
+| stock vLLM | 9,384 | 1x | 0 | 0 |
+| vLLM's `int4_per_token_head` | 10,309 | 1.10x | 12.6 | 96 |
+| vLLM's `turboquant_4bit_nc` | 6,590 | 0.70x | 10.5 | 251 |
+| **EchoKV auto, as a user starts it** (limit 0.002, never below 3.5 bits) | **12,389** | **1.32x** | **1.6** | 9 |
+| EchoKV auto, limit 0.0015, down to 3 bits; two runs | 11,937 / 12,082 | 1.27x / 1.29x | 1.4 / 1.4 | 6 / 7 |
+| EchoKV, 4 bits live, fixed | 11,928 | 1.27x | 1.7 | 7 |
+| EchoKV, 3.5 bits live, fixed | 12,194 | 1.30x | 3.0 | 11 |
+| EchoKV, INT4 everywhere | - | | | |
+
+- **INT4 everywhere is missing:** the benchmark (not EchoKV) crashed on it, and the second run was cut off by its time limit before it got there. So nothing here says that auto beats plain INT4.
+- **The server's own checks are right:** their mean KL is 1.37 / 1.57 / 1.46 where the comparison with stock says 1.39 / 1.59 / 1.46 for the same requests, and 96-97% of the verdicts agree.
+- **At 1K prompts 3.5 bits is not enough** (mean 3.0, at 8K it was 1.2), and math and chat are no easier than articles. A setting tuned at one length does not fit another, which is what auto is for.
+- All requests ask for 20 log-probabilities here, which costs every configuration the same. One run per number; two runs of the same setting differ by 1%.
+
+**The bug the run found.** The server asked for 4.7 bits and went on serving at 3.9: under constant load new requests took every block that was being collected to raise the bits, so the change never completed, and 28-36% of the
+requests drifted more than the limit instead of 10%. `Capacity.step` now keeps new requests away from what the running ones will need. A simulation of the real scheduler got stuck at the same point (3,161 blocks in use, the H100 3,133);
+`test_a_change_completes_while_requests_keep_waiting` fails without the fix.
+
+Second run with the fix, `20261228_231926/`, commit `a0a8df9`, short on purpose (260 requests per phase, 9 minutes). Limit 0.0015, target 10%, mark set before the run: at most 15% in the second half of every phase.
+
+| share of requests over the limit | articles | math and chat | articles again | all requests |
+|---|---:|---:|---:|---:|
+| second half of each phase, before the fix (two runs) | 28% / 42% | 23% / 29% | 28% / 31% | 28% / 36% |
+| **second half, with the fix** (90% interval) | **11%** (2-24) | **28%** (24-33) | **2%** (0-4) | **17%** |
+| the first 100 requests of the phase, with the fix | 40% | 8% | 19% | |
+
+- The bits now arrive: running requests reached 4.5-4.9 bits (4.2 before). Speed 1.19x stock (1.18-1.38x by phase); not comparable with the table above, as there were fewer clients.
+- **The mark was missed in the middle phase.** The bits had come down to 3.9 when a series of failures sent them up to 5; most of the phase was over by then. With so few requests this shows how the loop swings, not where it settles.
+- Against 0.002, a bit stricter than INT4 was at 8K, it stayed below 10% in all three phases (3%, 9%, 0%).
+
+**What is not shown:** auto better than fixed 4 bits live at equal speed; where it settles over a long run with the fix; other models; auto with prefix caching.
+
 ## Against INT4 with the same CPU memory (2026-12-28, one H100, Llama-3.1-8B)
 
 The simple rival: everything at INT4, plus a CPU-memory tier for what the GPU drops. 8 GiB of KV on the GPU, 12 GiB of CPU memory, one run per number. First run: `20261228_184018/`, commit `73c0c43`.

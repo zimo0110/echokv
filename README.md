@@ -4,7 +4,7 @@ EchoKV makes the memory an LLM uses for past tokens (the KV cache) smaller, so a
 requests at once. It is a plugin for stock vLLM 0.32.0 (`echokv_vllm/`, no fork). INT4 treats the whole cache
 alike; EchoKV gives every 64-token block of every layer INT8, INT4 or INT2, by how much the output depends on it.
 
-## Where it stands (2026-12-27)
+## Where it stands (2026-12-28)
 
 At 3.5 bits on average with live scores, one H100, the same cache memory for every column:
 
@@ -20,10 +20,20 @@ At 3.5 bits on average with live scores, one H100, the same cache memory for eve
 | drift from the full-precision model (KL x 1000) | 0 | 3.11 | **2.22** |
 | facts found in 8K prompts, both models | 96/96 | 96/96 | 96/96 |
 
-**Start with INT4 and a prefix cache in CPU memory:** `ECHOKV_ENABLE=1 ECHOKV_FIXED_BITS=4 ECHOKV_HOST_GIB=16` (GiB per GPU; more keeps more documents). It works for any supported model without
-calibration: 3.2x the tokens of stock vLLM on the GPU, and second questions about documents the GPU had dropped were answered in 2.5 s instead of 9.1 s (40 documents of 8K tokens, Llama-3.1-8B, one H100).
+**New: a server that sets its own bits.** `ECHOKV_ENABLE=1 ECHOKV_AUTO=1 ECHOKV_HOST_GIB=16 vllm serve MODEL --block-size 64`. It checks a few percent of its requests against full precision and uses more bits when they
+drift too far, fewer when they do not ([guide](docs/ECHOKV_VLLM_PLUGIN.md#a-server-that-sets-its-own-bits)). One H100, Llama-3.1-8B, the same 8 GiB of cache, 1K prompts:
 
-**The option, live 3.5 bits:** `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1 ECHOKV_HOST_GIB=16`. Another 11% of room, about 10% more speed under load and half of INT4's drift, but with
+| | stock vLLM | vLLM's INT4 | vLLM's TurboQuant 4-bit | **EchoKV auto** |
+|---|---:|---:|---:|---:|
+| tokens per second | 1x | 1.10x | 0.70x | **1.32x** |
+| drift from the full-precision model (KL x 1000) | 0 | 12.6 | 10.5 | **1.6** |
+
+It is young: one model, two runs, and these numbers are from the first, before a fix that lets it raise the bits under full load. It held its quality limit in two of three phases of the last run, and a fixed 4-bit EchoKV was about as good in the first ([details](RESULTS.md)). For a setting with more testing behind it:
+
+**INT4 and a prefix cache in CPU memory:** `ECHOKV_ENABLE=1 ECHOKV_FIXED_BITS=4 ECHOKV_HOST_GIB=16` (GiB per GPU; more keeps more documents). It works for any supported model without
+calibration: 3.2x the tokens of stock vLLM on the GPU, and second questions about documents the GPU had dropped were answered in 2.5 s instead of 9.1 s (40 documents of 8K tokens, Llama-3.1-8B, one H100, two sessions).
+
+**The option, live 3.5 bits:** `ECHOKV_ENABLE=1 ECHOKV_MEM_BITS=3.5 ECHOKV_SCORES=auto ECHOKV_LIVE=1 ECHOKV_HOST_GIB=16`. Another 11% of room, about 10% more speed under load and less drift than INT4 (half on Llama, 0.7x on Qwen3), but with
 the same CPU memory it keeps fewer dropped documents (80% against 95%). A new model needs one calibration command first ([how](docs/ECHOKV_VLLM_PLUGIN.md#a-new-model)).
 
 The table above and the list below are about live 3.5 bits.
@@ -32,7 +42,8 @@ The table above and the list below are about live 3.5 bits.
 - **What is not shown:** better answers than INT4's, which are already good. At 3 bits, text is no closer to the original than with INT4.
 - **Known weak spot:** at 3.5 bits Mistral-7B lost 1 of 96 facts that INT4 keeps. Fixed, and confirmed on a GPU for Mistral-7B and Qwen3-8B; 96 facts per model are too few to rule out more.
 - **Limits of these numbers:** one run each, some from different sessions, random-token prompts for speed, a small cache on purpose,
-  four 7-8B models (all in RESULTS.md). At 32K prompts the speed equals INT4's. With 32 users each token after the first takes 11-13% longer than with INT4.
+  four 7-8B models (all in RESULTS.md). At 32K prompts the speed equals INT4's. With 32 users each token after the first takes 11-13% longer than with INT4, and 1.6-2.9x as long as with stock vLLM, which
+  serves far fewer at a time.
 
 The paper drafts in this repo (`paper/`, `PAPER_DRAFT.md`) describe an older version, and their main
 accuracy claim did not hold up when repeated. Use the documents below instead.
@@ -41,11 +52,11 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 |---|---|
 | [docs/IMPROVING_THE_CONTROLLER.md](docs/IMPROVING_THE_CONTROLLER.md) | how precisions are chosen, what is wrong, ideas, how to test one |
 | [RESULTS.md](RESULTS.md) | every measurement, with links to raw files |
-| [docs/SELF_TUNING.md](docs/SELF_TUNING.md) | being built: the server finds its memory setting from a quality limit (live checks and changing the setting work; tested on an H100, not yet benchmarked there) |
+| [docs/SELF_TUNING.md](docs/SELF_TUNING.md) | how the server finds its memory setting from a quality limit: the plan and what came of it |
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |
-| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_28.md` |
+| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_29.md` |
 
 ## Run the GPU validation
 

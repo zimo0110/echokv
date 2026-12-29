@@ -22,7 +22,19 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Next
+## Next: does auto beat fixed settings? (about $3, 40 minutes)
+
+The first run of `ECHOKV_AUTO` found a bug, the second was too short to show where the fixed version settles, and plain INT4 is missing from both (RESULTS.md, first results section).
+
+```
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup auto" --hours 0.8 \
+  --settings "STEP_LIMIT=45m; AUTO=stock echokv-int4 echokv-auto-low echokv-auto echokv-4bit-live-auto echokv-auto-low-again; AUTO_ARGS=--requests 800"
+```
+
+- **Good:** both `auto-low` runs at most 15% over 0.0015 in the second half of every phase, `auto` the same over 0.002, and at least the speed of the fixed setting that also manages that.
+- **Bad:** fixed 4 bits live or INT4 keeps the same limit at the same speed. Then auto is worth having as a safety net, not for speed, and we should say so.
+
+## Decisions
 
 Nothing has to run before the next decision: whether INT4 + CPU memory becomes the default in the code (RESULTS.md, "Against INT4 with the same CPU memory").
 

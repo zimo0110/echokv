@@ -58,6 +58,7 @@ class Served:
     task: str
     ids: list = field(default_factory=list)
     lps: list = field(default_factory=list)
+    served_at: np.ndarray = field(default_factory=lambda: np.zeros(4))  # see ``note``, summed over the steps it ran in
 
 
 @dataclass
@@ -68,6 +69,7 @@ class Check:
     answer: list[int]
     served: tuple[np.ndarray, np.ndarray]
     source: str
+    served_at: np.ndarray | None = None  # averages of what ``note`` was told while its request ran
     blocks: list[int] = field(default_factory=list)
 
 
@@ -79,6 +81,8 @@ class Checker:
         self.rng = random.Random(cfg.seed)
         self.hasher = None  # set by engine.py: gives requests their prefix-cache keys
         self.bits = lambda: None  # the memory setting, for the log
+        self.rate = cfg.rate  # share of requests to pick from now on
+        self.judge = None  # called with every result: did it drift too far, at which setting, was the cache full (tuner.py)
         self.serving: dict[str, Served] = {}
         self.running: dict[str, Check] = {}
         self.done_blocks: list[int] = []
@@ -92,7 +96,7 @@ class Checker:
         sp = request.sampling_params
         extra = (sp.extra_args or {}) if sp is not None else {}
         pick = extra.get("echokv_check")
-        if not (self.rng.random() < self.cfg.rate if pick is None else pick):
+        if not (self.rng.random() < self.rate if pick is None else pick):
             return
         if (
             sp is None or request.mm_features or request.prompt_embeds is not None or request.resumable
@@ -185,8 +189,16 @@ class Checker:
             ),
             lora_request=r.lora_request, cache_salt=rid, block_hasher=self.hasher,
         )
-        self.running[rid] = Check(request, served.task, len(r.prompt_token_ids), answer, (ids, lps), r.request_id)
+        n = served.served_at[0]
+        self.running[rid] = Check(request, served.task, len(r.prompt_token_ids), answer, (ids, lps), r.request_id, served.served_at[1:] / n if n else None)
         self.submit(request)
+
+    def note(self, tokens: dict[str, int], setting: float, full: bool, real: float) -> None:
+        """How the step just put together is served: the memory setting in force, whether requests wait for memory, and the bits that
+        running requests' blocks have on average."""
+        for rid, s in self.serving.items():
+            if rid in tokens:
+                s.served_at += (1, setting, full, real)
 
     def scheduled(self, tokens: dict[str, int], block_ids) -> tuple[list[int], list[int], list[int]]:
         """After a step was put together: blocks of checks that must keep their precision, that need none, and that
@@ -229,6 +241,11 @@ class Checker:
             "kl_max": float(kl.max()), "changed": int(changed.sum()), "over": bool(kl.mean() > self.cfg.limit),
             "bits": self.bits(), "time": time.time(),
         }
+        if c.served_at is not None:
+            setting, full, real = map(float, c.served_at)
+            r |= {"served_at": setting, "cache_full": full, "real_bits": real}
+            if self.judge is not None:
+                r["counted"] = self.judge(r["over"], setting, full >= 0.5)
         self.count += 1
         self.results.append(r)
         if self.cfg.log:

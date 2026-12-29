@@ -10,16 +10,25 @@ requests can spare them; meanwhile the watermark keeps new requests from taking 
 preempted for it: when running requests need blocks before the change is complete, they get them back.
 
 **Fewer bits**: more blocks, returned when a request needs one, since getting pages back can mean shrinking stored blocks.
+
+With ``ECHOKV_AUTO=1`` nobody has to choose: the checks' results move the bits (tuner.py).
 """
 
 from __future__ import annotations
 
+import logging
+import math
 import os
 from functools import partial
+
+from vllm.v1.core.sched.request_queue import SchedulingPolicy
 
 from echokv_vllm import capacity
 from echokv_vllm.check import Checker
 from echokv_vllm.config import load_check, load_config
+from echokv_vllm.tuner import Tuner
+
+logger = logging.getLogger("vllm.echokv")
 
 SPARE = 4  # blocks each running request may still grow by before a block is taken out of use
 
@@ -60,9 +69,39 @@ class Capacity:
         self.wait = 0
         self.step()
 
+    def highest(self) -> float:
+        """More bits than this change nothing: one request of any length must fit."""
+        return max(self.mem_bits, next((b / 10 for b in range(80, 20, -1) if self.n * self._size(self.mem_bits) >= self.floor * self._size(b / 10)), 2.0))
+
+    def in_force(self) -> float:
+        """The setting the workers know: ``bits``, except while blocks are still being collected."""
+        return self._bits_of(self.n * self._size(self.mem_bits) / self.limit)
+
+    def _bits_of(self, size: float) -> float:
+        two = self._size(2)
+        return min(8.0, max(2.0, 2 + 6 * (size - two) / (self._size(8) - two)))
+
+    def full(self) -> bool:
+        """After a step was put together: is memory what keeps the next request waiting, or nearly all of it in use?"""
+        s, free = self.s, self.pool.get_num_free_blocks()
+        if free < 0.05 * self.limit:
+            return True
+        queue = s.waiting or s.kv_holding_waiting
+        if not queue or len(s.running) >= s.max_num_running_reqs:
+            return False
+        return free < -(-queue.peek_request().num_tokens // self.bs) + self.kv.watermark_blocks + s._inflight_prefill_reserved_blocks()
+
+    def real_bits(self) -> float:
+        """What running requests' blocks have on average, if the pool gives them all that the others can spare. More than
+        ``bits`` when the cache is not full: a block nobody reads keeps its page only (INT2)."""
+        used = self.pool.num_gpu_blocks - 1 - self.pool.get_num_free_blocks() - len(self.held)
+        if used <= 0:
+            return 8.0
+        return self._bits_of((self.n * self._size(self.mem_bits) - max(self.limit - used, 0) * self._size(2)) / used)
+
     def state(self) -> dict:
         return {
-            "bits": self.bits, "blocks": self.n, "blocks_in_use": self.limit, "blocks_target": self.target,
+            "real_bits": self.real_bits(), "bits": self.bits, "blocks": self.n, "blocks_in_use": self.limit, "blocks_target": self.target,
             "tokens": (self.limit - 1) * self.bs, "changing": bool(self.wanted), "preempted": self.preempted,
             "preempted_by_change": self.preempted_by_change,
         }
@@ -172,12 +211,53 @@ class EchoKVScheduler:
             self.echokv_check = Checker(check, super().add_request, whole)
             if self.echokv_capacity is not None:
                 self.echokv_check.bits = lambda: self.echokv_capacity.bits
+        self.echokv_tuner = None
+        if cfg is not None and cfg.auto_share is not None:
+            cap = self.echokv_capacity
+            if cap is None:
+                raise ValueError("ECHOKV_AUTO=1 does not work with this model: it has more than one kind of KV cache")
+            self.echokv_tuner = Tuner(cap.bits, cap.mem_bits, cfg.auto_share, highest=cap.highest())
+            self.echokv_check.judge, self.echokv_check.submit = self._judge, self._check_next
+            self._search()
+
+    # -- ECHOKV_AUTO: the checks' results move the bits ------------------------------
+
+    def _judge(self, failed: bool, setting: float, full: bool) -> bool:
+        counted = self.echokv_tuner.update(failed, setting, full)
+        self._search()
+        return counted
+
+    def _search(self) -> None:
+        """Check five times as many requests while the setting still moves."""
+        check, tuner = self.echokv_check, self.echokv_tuner
+        check.rate = min(1.0, check.cfg.rate * (5 if tuner.busy else 1))
+
+    def _check_next(self, request) -> None:
+        """Queue a check ahead of the requests that wait: what it says is about now."""
+        super().add_request(request)
+        queue = self.waiting
+        if self.policy == SchedulingPolicy.FCFS and queue and queue[-1] is request:
+            queue.pop()
+            queue.prepend_request(request)
+
+    def _tune(self) -> None:
+        cap, tuner = self.echokv_capacity, self.echokv_tuner
+        bits = min(max(math.ceil(10 * tuner.bits - 1e-6) / 10, cap.mem_bits), 8.0)  # in steps, so that blocks do not go back and forth
+        if bits != cap.bits:
+            t = tuner.state()
+            logger.info("EchoKV: %g -> %g bits per value (%s of the last checks drifted too far, %d counted so far)", cap.bits, bits,
+                        "none" if not t["failing"] else f"{t['failing']:.0%}", t["counted"])
+            cap.set(bits)
 
     def schedule(self, *args, **kwargs):
         cap, check = self.echokv_capacity, self.echokv_check
+        if self.echokv_tuner is not None:
+            self._tune()
         if cap is not None:
             cap.step()
         out = super().schedule(*args, **kwargs)
+        if cap is not None and check is not None and check.serving:
+            check.note(out.num_scheduled_tokens, cap.in_force(), cap.full(), cap.real_bits())
         keep = low = done = evicted = loads = ()
         if check is not None and out.total_num_scheduled_tokens:  # else the workers would not see the message
             keep, low, done = check.scheduled(out.num_scheduled_tokens, lambda r: self.kv_cache_manager.get_block_ids(r)[0])
@@ -265,13 +345,19 @@ def _set_bits(engine, bits: float) -> dict:
     if cap is None:
         raise ValueError("changing the bits needs ECHOKV_ENABLE=1 and tiers chosen by price (ECHOKV_SCORES), not pinned ones")
     cap.set(bits)
+    tuner = engine.scheduler.echokv_tuner
+    if tuner is not None:  # it goes on from here
+        tuner.bits = tuner.base = min(max(float(bits), tuner.lowest), tuner.highest)
+        tuner.recent.clear()
+        engine.scheduler._search()
     return cap.state()
 
 
 def _engine_state(engine) -> dict:
     s = _attach(engine)
     cap, check, host = (getattr(s, name, None) for name in ("echokv_capacity", "echokv_check", "echokv_host"))
-    return {"capacity": cap and cap.state(), "check": check and check.summary(), "host": host and host.state()}
+    tuner = getattr(s, "echokv_tuner", None)
+    return {"tuner": tuner and tuner.state(), "capacity": cap and cap.state(), "check": check and check.summary(), "host": host and host.state()}
 
 
 def _enabled() -> bool:

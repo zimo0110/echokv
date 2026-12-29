@@ -107,7 +107,8 @@ def set_bits(llm, bits: float) -> dict:
 
 
 def engine_state(llm) -> dict:
-    """``capacity``: blocks in use and requested, preemptions so far. ``check``: the live checks' results."""
+    """``capacity``: blocks in use and requested, preemptions so far. ``check``: the live checks' results. ``tuner``: with
+    ECHOKV_AUTO, the setting it is at, how many of the last checks failed, whether it is still searching."""
     return _engine(llm, "echokv_state")
 
 

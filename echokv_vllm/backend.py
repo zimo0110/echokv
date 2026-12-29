@@ -50,7 +50,7 @@ from vllm.v1.kv_cache_interface import AttentionSpec
 
 from echokv_vllm._util import to_device
 from echokv_vllm.canary import canary_kl, ring_view
-from echokv_vllm.config import load_config
+from echokv_vllm.config import EchoKVConfig, load_config
 from echokv_vllm.controller import LayerController
 from echokv_vllm import capacity
 from echokv_vllm import live as live_scores
@@ -255,8 +255,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
     def __init__(self, kv_cache_spec, layer_names, vllm_config, device) -> None:
         super().__init__(kv_cache_spec, layer_names, vllm_config, device)
         _check_supported(vllm_config)
-        cfg = load_config()
-        self.cfg = cfg = replace(cfg, scores=find_table(cfg.scores, vllm_config.model_config.model))
+        self.cfg = cfg = _config(vllm_config)
         num_heads = get_num_attention_heads_from_layers(vllm_config, layer_names) or (
             vllm_config.model_config.get_num_attention_heads(vllm_config.parallel_config)
         )
@@ -622,7 +621,7 @@ class EchoKVAttentionImpl(AttentionImpl[EchoKVMetadata]):
         self.scale = float(scale)
         self.num_kv_heads = num_kv_heads or num_heads
         self.kv_cache_dtype = kv_cache_dtype
-        self.cfg = cfg = load_config()
+        self.cfg = cfg = _config()
         self.controller = LayerController(cfg.controller)
         # Allocated here, during model construction, so vLLM's memory profiler
         # counts them: full-precision K for each block's open group (+1 spare
@@ -743,6 +742,29 @@ def _check_supported(vllm_config) -> None:
 
 def _capturing(t: torch.Tensor) -> bool:
     return t.is_cuda and torch.cuda.is_current_stream_capturing()
+
+
+_warned: set[str] = set()
+
+
+def _config(vllm_config=None) -> EchoKVConfig:
+    """The settings, with the model's own score table for "auto"."""
+    from vllm.config import get_current_vllm_config_or_none
+
+    cfg, vc = load_config(), vllm_config or get_current_vllm_config_or_none()
+    if vc is None:
+        return cfg
+    model = vc.model_config.model
+    try:
+        return replace(cfg, scores=find_table(cfg.scores, model))
+    except ValueError as e:
+        if cfg.auto_share is None:
+            raise
+        # Worse guesses cost memory here, not quality: the server settles at more bits.
+        if model not in _warned:  # every layer asks
+            _warned.add(model)
+            logger.warning("EchoKV: %s is served with the generic score table, so it will need more bits than it has to. %s", model, e)
+        return replace(cfg, scores="generic", live=False)
 
 
 def _stash_rows(cfg) -> int:

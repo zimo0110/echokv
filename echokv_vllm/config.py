@@ -4,6 +4,12 @@ Environment variables reach every vLLM worker process, including the
 spawned ones, so the backend can read them wherever vLLM constructs it.
 
     ECHOKV_ENABLE           1 to install the backend (see plugin.py)
+    ECHOKV_AUTO             1 to let the server find its own memory setting: it checks some requests against full precision
+                            and moves the average bits so that at most a tenth of them drift more than ECHOKV_CHECK_LIMIT
+                            (tuner.py). Everything below then has a default that suits this: ECHOKV_MEM_BITS=3 (the lowest
+                            it may go), ECHOKV_START_BITS=4, ECHOKV_SCORES=auto with ECHOKV_LIVE=1 (or "generic" without, for
+                            a model that has no table), ECHOKV_CHECK_RATE=0.02 (five times that while the bits still move)
+    ECHOKV_AUTO_SHARE       share of requests that may drift more than the limit (default 0.1)
     ECHOKV_MEM_BITS         memory budget, average bits/element over all layers: anything from
                             2 to 8, e.g. 3.5 (default 4, or ECHOKV_FIXED_BITS when that is set)
     ECHOKV_SCORES           choose tiers per block, by price (pool.py), from this table of how much
@@ -45,7 +51,7 @@ Quality checks on live traffic (check.py). They also work on stock vLLM, with EC
 
     ECHOKV_CHECK_RATE       share of requests to check, e.g. 0.01 (default: unset, no checks at all). A request can ask for
                             a check or refuse it with ``extra_args={"echokv_check": True}``; 0 checks only those
-    ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.003). Only counted, nothing acts on it
+    ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.003). Only counted, unless ECHOKV_AUTO=1
     ECHOKV_CHECK_LOG        append every result to this file, one JSON object per line
     ECHOKV_CHECK_EVERY      a line in the server's log every so many checks (default 20)
     ECHOKV_CHECK_SEED       which requests are picked (default: at random)
@@ -82,6 +88,7 @@ class EchoKVConfig:
     start_bits: float | None = None  # None: mem_bits
     host_gib: float = 0
     host_evicted: bool = True
+    auto_share: float | None = None  # ECHOKV_AUTO: share of requests that may drift too far. None: the bits stay as set
 
 
 @dataclass(frozen=True)
@@ -103,9 +110,13 @@ def default_init_bits(mem_bits: float) -> int:
     return max((b for b in SUPPORTED_BITS if b <= mem_bits), default=2)
 
 
+def auto() -> bool:
+    return _get("ECHOKV_AUTO", "0", str) == "1" and _get("ECHOKV_ENABLE", "0", str) == "1"
+
+
 def load_check() -> CheckConfig | None:
     """None: no checks, not even on request."""
-    rate = _get("ECHOKV_CHECK_RATE", None, float)
+    rate = _get("ECHOKV_CHECK_RATE", 0.02 if auto() else None, float)
     if rate is None:
         return None
     cfg = CheckConfig(
@@ -118,10 +129,12 @@ def load_check() -> CheckConfig | None:
 
 
 def load_config() -> EchoKVConfig:
-    fixed = _get("ECHOKV_FIXED_BITS", None, int)
+    fixed, tune = _get("ECHOKV_FIXED_BITS", None, int), auto()
+    if tune and fixed is not None:
+        raise ValueError("ECHOKV_AUTO moves the bits and ECHOKV_FIXED_BITS pins them: set one")
     # A pinned tier with no explicit budget gets a budget that holds it.
-    mem_bits = _get("ECHOKV_MEM_BITS", 4 if fixed is None else max(fixed, 2), float)
-    scores = _get("ECHOKV_SCORES", None if mem_bits in (2, 4, 6, 8) or fixed is not None else "generic", str)
+    mem_bits = _get("ECHOKV_MEM_BITS", 3 if tune else 4 if fixed is None else max(fixed, 2), float)
+    scores = _get("ECHOKV_SCORES", "auto" if tune else None if mem_bits in (2, 4, 6, 8) or fixed is not None else "generic", str)
     if scores is not None and fixed is not None:
         raise ValueError("ECHOKV_SCORES chooses tiers and ECHOKV_FIXED_BITS pins them: set one")
     params = ControllerParams(
@@ -148,16 +161,19 @@ def load_config() -> EchoKVConfig:
         controller=params,
         scores=scores or "generic",
         priced=scores is not None,
-        live=_get("ECHOKV_LIVE", "0", str) == "1",
+        live=_get("ECHOKV_LIVE", "1" if tune and scores != "generic" else "0", str) == "1",
         live_interval=_get("ECHOKV_LIVE_INTERVAL", 0, int),
-        start_bits=_get("ECHOKV_START_BITS", None, float),
+        start_bits=_get("ECHOKV_START_BITS", max(4.0, mem_bits) if tune else None, float),
         host_gib=_get("ECHOKV_HOST_GIB", 0, float),
         host_evicted=_get("ECHOKV_HOST_EVICTED", "1", str) == "1",
+        auto_share=_get("ECHOKV_AUTO_SHARE", 0.1, float) if tune else None,
     )
     if cfg.live and not cfg.priced:
         raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")
     if cfg.host_gib < 0 or (cfg.host_gib and not cfg.priced and fixed is None):
         raise ValueError("ECHOKV_HOST_GIB must not be negative, and needs ECHOKV_SCORES or ECHOKV_FIXED_BITS")
+    if tune and not 0 < cfg.auto_share < 1:
+        raise ValueError("ECHOKV_AUTO_SHARE must be between 0 and 1")
     if params.tau_scaling not in ("none", "sqrt"):
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
     if not 2 <= cfg.mem_bits <= 8:

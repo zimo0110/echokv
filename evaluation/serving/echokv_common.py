@@ -36,6 +36,8 @@ CONFIGS = {
        for b in ("3", "3.5")},
     # What a prefix cache in the CPU's memory is worth without the rest: INT4 everywhere, and stock vLLM with its own offloading.
     "echokv-int4-spare": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4", "ECHOKV_HOST_GIB": "12"},
+    "echokv-int4-spare16": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4", "ECHOKV_HOST_GIB": "16"},
+    "echokv-3.5bit-live-auto-spare16": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "3.5", "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": "1", "ECHOKV_HOST_GIB": "16"},
     "stock-offload": {"ECHOKV_ENABLE": "0", "BENCH_OFFLOAD_GIB": "12"},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }

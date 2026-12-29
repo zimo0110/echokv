@@ -73,6 +73,13 @@ document has lost much of its precision by the time a second question arrives (R
   (`ChunkPool.grow`, `MARGIN`). Finished requests get nothing.
 - *What it pays with:* free memory first, then the cheapest blocks of others, which leave copies themselves.
 - *What it returns to:* the stored bytes of its best copy, or exactly what shrinking that copy to INT4 gives.
+- **Blocks vLLM drops are kept too** (`host_tier.py`). When vLLM reuses a cached block, its content goes to the same ring under the block's hash; a later prompt that starts with
+  it (or a preempted request that comes back) gets it back instead of being read again. vLLM's scheduler sees a KV connector, the workers see (block, slot) pairs with the
+  step. Before a prefix is promised the workers are asked what the ring still holds. Prefixes under 4 blocks are recomputed. `control.engine_state(llm)["host"]` counts;
+  `ECHOKV_HOST_EVICTED=0` turns this part off.
+- It also works with `ECHOKV_FIXED_BITS=4`: a plain INT4 server with a prefix cache in the CPU's memory.
+- Not supported: vLLM's old Ray executor (`VLLM_USE_RAY_V2_EXECUTOR_BACKEND=0`), which does not order questions to the workers with the steps. A wrong answer there stops the server, it
+  does not serve wrong data.
 - `control.get_state(...)["spare"]` counts bytes and blocks moved. `evaluation/serving/echokv_again.py` measures second questions.
 
 ### A new model

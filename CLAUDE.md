@@ -288,7 +288,8 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | `echokv_vllm/pool.py`, `scores.py` | the chunk pool all layers share, which blocks give up precision, what each block is worth |
 | `echokv_vllm/engine.py` | hooks in vLLM's scheduler and engine core: which blocks are in use, sending checks, messages to the workers |
 | `echokv_vllm/capacity.py`, `check.py` | pages of unused blocks lent to the pool and back; quality of served requests against full precision |
-| `echokv_vllm/spare.py` | copies on the host of what blocks give up, and writing them back |
+| `echokv_vllm/spare.py` | copies on the host of what blocks give up and of blocks vLLM drops, and writing them back |
+| `echokv_vllm/host_tier.py` | the scheduler's side of the latter: which dropped prefixes the host still has |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |
 | `echokv_vllm/host_slots.py` | mirrors vLLM's block table on the host (V1 and V2 runners) |
 | `echokv_vllm/kernels/` | Triton kernels: `decode`, `prefill`, `write`, `shrink` (all layers' blocks in one launch), shared loaders in `common`, startup tuning in `tune` |
@@ -333,7 +334,9 @@ Sibling folders: `../vllm-src` is vLLM v0.32.0 with the macOS fix from `vllm_pat
 - **Blocks from `pool.limit` on are not in use and their pages hold chunks** (negative ids). Never write to such a page, and move `limit` only through
   `capacity.set_limit`. vLLM's watermark alone does not free their memory: 3.26 bits instead of 4 on Llama-3.1-8B.
 - **Order within a step:** copies out, shrinks, new headers, blocks that grow back, the step's writes. A block raised in a step must not shrink in the same one (its data is not there yet), and one step's
-  copies may use only a quarter of the ring: `grow` promises nothing older than the newest three quarters.
+  copies may use only a quarter of the ring: `grow` and `host_tier.py` promise nothing older than the newest three quarters.
+- **A block's hash is a promise, not a fact, until its step was sent.** With priority scheduling vLLM can name a block's content, preempt that request and hand the block on, all in one
+  plan. `HostTier.fresh` keeps such content from being stored under the wrong name (it served one prompt's data to another before; `test_host_tier.py`).
 - **Queued shrinks run before the step's writes.** Blocks opened in a step may own chunks that its
   shrinks free. `store.tiers_in_sync()` checks that the device caught up with the host.
 - **Decode is batch-invariant:** a sequence's split sizes depend only on its own length.

@@ -1,0 +1,251 @@
+FAILED: test_checks_change_nothing_for_clients
+(MainProcess pid=3398) INFO 12-29 02:38:17 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(MainProcess pid=3398) INFO 12-29 02:38:17 [base_loader.py:82] Initializing model took 0.250877 seconds
+(MainProcess pid=3398) INFO 12-29 02:38:17 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 0.92 GiB. Available RAM: 1008.34 GiB.
+(MainProcess pid=3398) INFO 12-29 02:38:17 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.80it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.80it/s]
+
+(MainProcess pid=3398) INFO 12-29 02:38:18 [default_loader.py:501] Loading weights took 0.57 seconds
+(MainProcess pid=3398) INFO 12-29 02:38:19 [model_runner.py:424] Model loading took 1.88 GiB memory and 2.875258 seconds
+(MainProcess pid=3398) INFO 12-29 02:38:19 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=3398) INFO 12-29 02:38:19 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=3398) INFO 12-29 02:38:20 [gpu_worker.py:669] Initial free memory 74.19 GiB, reserved 0.01 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=3398) INFO 12-29 02:38:20 [kv_cache_utils.py:2327] GPU KV cache size: 3,968 tokens, Maximum concurrency for 640 tokens per request: 6.20x
+(MainProcess pid=3398) INFO 12-29 02:38:22 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=3398) INFO 12-29 02:38:22 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2bc9be9884b87f076fea05bdfd196937bf804bf3678d6f9d9ecd529185b6af0d/autotune_configs_dp0_rank0.json
+2026-12-29 02:38:22,563 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=3398) INFO 12-29 02:38:22 [kernel_warmup.py:367] Running FlashInfer autotune with 10240 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 10240).
+(MainProcess pid=3398) INFO 12-29 02:38:22 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 25.7, 'warps=4': 27.1, 'warps=2,maxnreg=128': 31.4, 'warps=4,maxnreg=128': 30.5} -> {'num_warps': 2}
+2026-12-29 02:38:23,052 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=3398) INFO 12-29 02:38:23 [core.py:402] init engine (profile, create kv cache, warmup model) took 3.84 s
+(MainProcess pid=3398) INFO 12-29 02:38:23 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=3398) WARNING 12-29 02:38:23 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+.
+1 passed in 124.79s (0:02:04)
+(MainProcess pid=3137) INFO 12-29 02:37:42 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(MainProcess pid=3137) INFO 12-29 02:37:42 [base_loader.py:82] Initializing model took 0.374865 seconds
+(MainProcess pid=3137) INFO 12-29 02:37:42 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 0.92 GiB. Available RAM: 1007.86 GiB.
+(MainProcess pid=3137) INFO 12-29 02:37:42 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.73it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.73it/s]
+
+(MainProcess pid=3137) INFO 12-29 02:37:43 [default_loader.py:501] Loading weights took 0.60 seconds
+(MainProcess pid=3137) INFO 12-29 02:37:44 [model_runner.py:424] Model loading took 1.88 GiB memory and 3.067337 seconds
+(MainProcess pid=3137) INFO 12-29 02:37:44 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=3137) INFO 12-29 02:37:44 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=3137) INFO 12-29 02:37:46 [gpu_worker.py:669] Initial free memory 75.22 GiB, reserved 0.01 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=3137) INFO 12-29 02:37:46 [kv_cache_utils.py:2327] GPU KV cache size: 3,968 tokens, Maximum concurrency for 640 tokens per request: 6.20x
+(MainProcess pid=3137) INFO 12-29 02:37:48 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=3137) INFO 12-29 02:37:48 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2bc9be9884b87f076fea05bdfd196937bf804bf3678d6f9d9ecd529185b6af0d/autotune_configs_dp0_rank0.json
+2026-12-29 02:37:48,459 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=3137) INFO 12-29 02:37:48 [kernel_warmup.py:367] Running FlashInfer autotune with 10240 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 10240).
+(MainProcess pid=3137) INFO 12-29 02:37:48 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 25.8, 'warps=4': 27.0, 'warps=2,maxnreg=128': 31.4, 'warps=4,maxnreg=128': 30.5} -> {'num_warps': 2}
+2026-12-29 02:37:48,961 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=3137) INFO 12-29 02:37:49 [core.py:402] init engine (profile, create kv cache, warmup model) took 4.43 s
+(MainProcess pid=3137) INFO 12-29 02:37:49 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=3137) WARNING 12-29 02:37:49 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+.
+1 passed in 90.62s (0:01:30)
+(MainProcess pid=2148) INFO 12-29 02:37:13 [gpu_worker.py:669] Initial free memory 70.22 GiB, reserved 0.04 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=2148) INFO 12-29 02:37:13 [kv_cache_utils.py:2327] GPU KV cache size: 13,184 tokens, Maximum concurrency for 640 tokens per request: 20.60x
+(MainProcess pid=2148) INFO 12-29 02:37:17 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=2148) INFO 12-29 02:37:17 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/19d26b80314e6de5acc292ead7f07d9350bd3c9e880f31b5f85e68f555170f5c/autotune_configs_dp0_rank0.json
+2026-12-29 02:37:17,146 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=2148) INFO 12-29 02:37:17 [kernel_warmup.py:367] Running FlashInfer autotune with 2560 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560).
+(MainProcess pid=2148) INFO 12-29 02:37:17 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 25.8, 'warps=4': 27.3, 'warps=2,maxnreg=128': 31.4, 'warps=4,maxnreg=128': 30.5} -> {'num_warps': 2}
+2026-12-29 02:37:17,451 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=2148) INFO 12-29 02:37:17 [core.py:402] init engine (profile, create kv cache, warmup model) took 5.23 s
+(MainProcess pid=2148) INFO 12-29 02:37:18 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3416.48it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  2.28it/s, est. speed input: 884.54 toks/s, output: 54.71 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  2.28it/s, est. speed input: 2651.03 toks/s, output: 163.98 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  6.83it/s, est. speed input: 2651.03 toks/s, output: 163.98 toks/s]
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3356.34it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  3.82it/s, est. speed input: 1482.17 toks/s, output: 91.68 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  3.82it/s, est. speed input: 4437.94 toks/s, output: 274.51 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00, 11.43it/s, est. speed input: 4437.94 toks/s, output: 274.51 toks/s]
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3845.63it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  4.00it/s, est. speed input: 1550.50 toks/s, output: 95.90 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  4.00it/s, est. speed input: 4643.81 toks/s, output: 287.24 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00, 11.95it/s, est. speed input: 4643.81 toks/s, output: 287.24 toks/s]
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3849.16it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  3.90it/s, est. speed input: 1513.57 toks/s, output: 93.62 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  3.90it/s, est. speed input: 4534.09 toks/s, output: 280.45 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00, 11.67it/s, est. speed input: 4534.09 toks/s, output: 280.45 toks/s]
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3778.65it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  2.79it/s, est. speed input: 1081.01 toks/s, output: 66.86 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  2.79it/s, est. speed input: 3238.66 toks/s, output: 200.33 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  8.34it/s, est. speed input: 3238.66 toks/s, output: 200.33 toks/s]
+(MainProcess pid=2148) INFO 12-29 02:37:20 [block_pool.py:861] Successfully reset prefix cache
+Rendering prompts:   0%|          | 0/3 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 3/3 [00:00<00:00, 3580.79it/s]
+Processed prompts:   0%|          | 0/3 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  33%|███▎      | 1/3 [00:00<00:00,  2.89it/s, est. speed input: 1122.35 toks/s, output: 69.42 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  2.89it/s, est. speed input: 3362.51 toks/s, output: 207.99 toks/s]Processed prompts: 100%|██████████| 3/3 [00:00<00:00,  8.66it/s, est. speed input: 3362.51 toks/s, output: 207.99 toks/s]
+.
+1 passed in 58.59s
+(MainProcess pid=4114) INFO 12-29 02:38:44 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 0.92 GiB. Available RAM: 1004.13 GiB.
+(MainProcess pid=4114) INFO 12-29 02:38:44 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.59it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.59it/s]
+
+(MainProcess pid=4114) INFO 12-29 02:38:45 [default_loader.py:501] Loading weights took 0.65 seconds
+(MainProcess pid=4114) INFO 12-29 02:38:46 [model_runner.py:424] Model loading took 1.88 GiB memory and 3.075742 seconds
+(MainProcess pid=4114) INFO 12-29 02:38:46 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=4114) INFO 12-29 02:38:46 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=4114) INFO 12-29 02:38:47 [gpu_worker.py:669] Initial free memory 64.03 GiB, reserved 0.01 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=4114) INFO 12-29 02:38:47 [kv_cache_utils.py:2327] GPU KV cache size: 2,624 tokens, Maximum concurrency for 640 tokens per request: 4.10x
+(MainProcess pid=4114) INFO 12-29 02:38:48 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4114) INFO 12-29 02:38:48 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/e05ef3d69ad8b8189359aef69038388451c67e3c5b3a7bed9d2dc990a329ac87/autotune_configs_dp0_rank0.json
+2026-12-29 02:38:48,776 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=4114) INFO 12-29 02:38:48 [kernel_warmup.py:367] Running FlashInfer autotune with 5120 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120).
+(MainProcess pid=4114) INFO 12-29 02:38:48 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 26.1, 'warps=4': 27.2, 'warps=2,maxnreg=128': 32.1, 'warps=4,maxnreg=128': 30.6} -> {'num_warps': 2}
+2026-12-29 02:38:49,345 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=4114) INFO 12-29 02:38:49 [core.py:402] init engine (profile, create kv cache, warmup model) took 3.11 s
+(MainProcess pid=4114) INFO 12-29 02:38:50 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/20 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 20/20 [00:00<00:00, 6084.87it/s]
+Processed prompts:   0%|          | 0/20 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   5%|▌         | 1/20 [00:01<00:25,  1.33s/it, est. speed input: 290.84 toks/s, output: 23.99 toks/s]Processed prompts:  30%|███       | 6/20 [00:02<00:04,  3.45it/s, est. speed input: 1134.76 toks/s, output: 93.59 toks/s]Processed prompts:  55%|█████▌    | 11/20 [00:02<00:01,  5.10it/s, est. speed input: 1604.89 toks/s, output: 132.36 toks/s]Processed prompts:  80%|████████  | 16/20 [00:03<00:00,  6.13it/s, est. speed input: 1900.09 toks/s, output: 156.71 toks/s]Processed prompts: 100%|██████████| 20/20 [00:03<00:00,  6.13it/s, est. speed input: 2374.72 toks/s, output: 195.85 toks/s]Processed prompts: 100%|██████████| 20/20 [00:03<00:00,  6.12it/s, est. speed input: 2374.72 toks/s, output: 195.85 toks/s]
+(MainProcess pid=4114) INFO 12-29 02:38:53 [check.py:239] EchoKV check: last 20 requests drifted 0.0354 nats per token on average, 100% more than 0.003; the most likely token changed 82 times in 640
+.
+1 passed in 152.01s (0:02:32)
+                for x, y, a, b in zip(one, two, tops, refs):
+                    assert len(a) == len(b) == 3  # greedy: the token is among the top 3 asked for, not the 20 the check needs
+                    a, b = ({int(t): v for t, v in d.items()} for d in (a, b))
+                    moved.append(abs(max(a.values()) - max(b.values())))
+                    if x != y:  # only a close call may fall the other way; what follows it is another text
+                        assert abs(a[x] - a[y]) < 0.5 and abs(b[x] - b[y]) < 0.5, (name, a, b)
+                        ties += 1
+                        break
+                else:
+                    assert len(one) == len(two)
+            print(name, "close calls that fell the other way:", ties, f"of 12; log-probabilities moved by {np.mean(moved):.4f}, at most {max(moved):.3f}")
+            assert ties <= 3 and np.mean(moved) < 0.06 and max(moved) < 0.7
+        for name in ("on", "cached"):
+            assert res[name]["check"]["checks"] == 12 and res[name]["check"]["skipped"] == 0
+>       assert res["cached"]["check"]["kl"] == pytest.approx(res["on"]["check"]["kl"], rel=0.1)
+E       assert 0.0051742775027895935 == 0.006314953612318281 ± 6.3e-04
+E         
+E         comparison failed
+E         Obtained: 0.0051742775027895935
+E         Expected: 0.006314953612318281 ± 6.3e-04
+
+tests/echokv_vllm/test_self_tuning.py:380: AssertionError
+=========================== short test summary info ============================
+FAILED tests/echokv_vllm/test_self_tuning.py::test_checks_change_nothing_for_clients
+1 failed in 179.42s (0:02:59)
+(MainProcess pid=4133) INFO 12-29 02:38:43 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.67it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00,  1.67it/s]
+
+(MainProcess pid=4133) INFO 12-29 02:38:43 [default_loader.py:501] Loading weights took 0.62 seconds
+(MainProcess pid=4133) INFO 12-29 02:38:45 [model_runner.py:424] Model loading took 1.88 GiB memory and 3.055444 seconds
+(MainProcess pid=4133) INFO 12-29 02:38:45 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=4133) INFO 12-29 02:38:45 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=4133) INFO 12-29 02:38:46 [gpu_worker.py:669] Initial free memory 72.38 GiB, reserved 0.01 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=4133) INFO 12-29 02:38:46 [kv_cache_utils.py:2327] GPU KV cache size: 2,944 tokens, Maximum concurrency for 640 tokens per request: 4.60x
+(MainProcess pid=4133) INFO 12-29 02:38:47 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4133) INFO 12-29 02:38:47 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/0ce74e4b20a424e75b5bfcd5c55c4d9d14e5722f88dc105e0f4a4b84db146dfe/autotune_configs_dp0_rank0.json
+2026-12-29 02:38:47,365 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=4133) INFO 12-29 02:38:47 [kernel_warmup.py:367] Running FlashInfer autotune with 256 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256).
+(MainProcess pid=4133) INFO 12-29 02:38:47 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 26.4, 'warps=4': 27.7, 'warps=2,maxnreg=128': 31.5, 'warps=4,maxnreg=128': 30.7} -> {'num_warps': 2}
+2026-12-29 02:38:47,642 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=4133) INFO 12-29 02:38:48 [core.py:402] init engine (profile, create kv cache, warmup model) took 2.81 s
+(MainProcess pid=4133) INFO 12-29 02:38:48 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/16 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 16/16 [00:00<00:00, 5897.09it/s]
+Processed prompts:   0%|          | 0/16 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   6%|▋         | 1/16 [00:01<00:27,  1.85s/it, est. speed input: 209.35 toks/s, output: 17.27 toks/s]Processed prompts:  12%|█▎        | 2/16 [00:02<00:12,  1.15it/s, est. speed input: 381.83 toks/s, output: 31.49 toks/s]Processed prompts:  19%|█▉        | 3/16 [00:02<00:06,  1.92it/s, est. speed input: 544.17 toks/s, output: 44.88 toks/s]Processed prompts:  25%|██▌       | 4/16 [00:02<00:05,  2.30it/s, est. speed input: 635.71 toks/s, output: 52.43 toks/s]Processed prompts:  31%|███▏      | 5/16 [00:02<00:03,  3.15it/s, est. speed input: 760.12 toks/s, output: 62.69 toks/s]Processed prompts:  38%|███▊      | 6/16 [00:02<00:02,  3.48it/s, est. speed input: 837.35 toks/s, output: 69.06 toks/s]Processed prompts:  44%|████▍     | 7/16 [00:03<00:03,  2.30it/s, est. speed input: 771.68 toks/s, output: 63.64 toks/s]Processed prompts:  50%|█████     | 8/16 [00:03<00:02,  2.98it/s, est. speed input: 852.17 toks/s, output: 70.28 toks/s]Processed prompts:  56%|█████▋    | 9/16 [00:03<00:01,  3.64it/s, est. speed input: 922.94 toks/s, output: 76.12 toks/s]Processed prompts:  69%|██████▉   | 11/16 [00:03<00:00,  5.36it/s, est. speed input: 1078.15 toks/s, output: 88.92 toks/s]Processed prompts:  81%|████████▏ | 13/16 [00:05<00:01,  2.77it/s, est. speed input: 970.64 toks/s, output: 80.05 toks/s] Processed prompts:  88%|████████▊ | 14/16 [00:05<00:00,  3.20it/s, est. speed input: 1017.18 toks/s, output: 83.89 toks/s]Processed prompts: 100%|██████████| 16/16 [00:05<00:00,  4.64it/s, est. speed input: 1135.42 toks/s, output: 93.64 toks/s]Processed prompts: 100%|██████████| 16/16 [00:05<00:00,  4.64it/s, est. speed input: 1135.42 toks/s, output: 93.64 toks/s]Processed prompts: 100%|██████████| 16/16 [00:05<00:00,  2.93it/s, est. speed input: 1135.42 toks/s, output: 93.64 toks/s]
+whole 0.08062171205178198 0.08066382203655356
+parts 0.14347201505508833 0.14504227803600717
+.
+1 passed in 152.26s (0:02:32)
+(MainProcess pid=4793) INFO 12-29 02:39:17 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=4793) INFO 12-29 02:39:17 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=4793) INFO 12-29 02:39:18 [gpu_worker.py:669] Initial free memory 78.57 GiB, reserved 0.02 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=4793) INFO 12-29 02:39:18 [kv_cache_utils.py:2327] GPU KV cache size: 5,312 tokens, Maximum concurrency for 640 tokens per request: 8.30x
+(MainProcess pid=4793) INFO 12-29 02:39:19 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4793) INFO 12-29 02:39:19 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/19d26b80314e6de5acc292ead7f07d9350bd3c9e880f31b5f85e68f555170f5c/autotune_configs_dp0_rank0.json
+2026-12-29 02:39:19,274 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=4793) INFO 12-29 02:39:19 [kernel_warmup.py:367] Running FlashInfer autotune with 2560 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560).
+(MainProcess pid=4793) INFO 12-29 02:39:19 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 23.5, 'warps=4': 24.3, 'warps=2,maxnreg=128': 28.3, 'warps=4,maxnreg=128': 25.9} -> {'num_warps': 2}
+2026-12-29 02:39:19,528 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=4793) INFO 12-29 02:39:19 [core.py:402] init engine (profile, create kv cache, warmup model) took 2.51 s
+(MainProcess pid=4793) INFO 12-29 02:39:20 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 4268.47it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:03,  2.14it/s, est. speed input: 684.73 toks/s, output: 34.24 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  8.34it/s, est. speed input: 2273.19 toks/s, output: 113.66 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  8.34it/s, est. speed input: 3634.97 toks/s, output: 181.75 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00, 11.36it/s, est. speed input: 3634.97 toks/s, output: 181.75 toks/s]
+Rendering prompts:   0%|          | 0/7 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 7/7 [00:00<00:00, 5768.20it/s]
+Processed prompts:   0%|          | 0/7 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  14%|█▍        | 1/7 [00:00<00:00,  7.67it/s, est. speed input: 3220.41 toks/s, output: 61.34 toks/s]Processed prompts:  71%|███████▏  | 5/7 [00:00<00:00, 22.18it/s, est. speed input: 8364.88 toks/s, output: 159.32 toks/s]Processed prompts: 100%|██████████| 7/7 [00:00<00:00, 22.18it/s, est. speed input: 11693.72 toks/s, output: 222.73 toks/s]Processed prompts: 100%|██████████| 7/7 [00:00<00:00, 27.81it/s, est. speed input: 11693.72 toks/s, output: 222.73 toks/s]
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 5264.27it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:02,  2.39it/s, est. speed input: 878.50 toks/s, output: 76.39 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  6.15it/s, est. speed input: 1963.23 toks/s, output: 179.90 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  6.15it/s, est. speed input: 3097.76 toks/s, output: 287.74 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  8.99it/s, est. speed input: 3097.76 toks/s, output: 287.74 toks/s]
+(MainProcess pid=4793) INFO 12-29 02:39:22 [block_pool.py:861] Successfully reset prefix cache
+Rendering prompts:   0%|          | 0/2 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 2/2 [00:00<00:00, 3251.40it/s]
+Processed prompts:   0%|          | 0/2 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  50%|█████     | 1/2 [00:00<00:00,  2.97it/s, est. speed input: 1091.77 toks/s, output: 94.93 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  2.97it/s, est. speed input: 2042.53 toks/s, output: 189.72 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  5.93it/s, est. speed input: 2042.53 toks/s, output: 189.72 toks/s]
+single token: {'without': 35.48, 'with': 4.34, 'int4': 5.55}
+{'without': 72.84, 'with': 4.19, 'int4': 6.1} {'stock': (None, None, 2560, None), 'without': (3.2314814814814814, 0, 2560, None), 'with': (3.2314814814814814, 748, 2560, {'bytes': 53687040, 'written': 23318528, 'read': 11255808, 'saved': 1718, 'restored': 748, 'skipped': 0, 'available': 1718, 'slots': 0}), 'int4': (4.0, 0, 896, None)}
+.
+1 passed in 180.64s (0:03:00)
+(MainProcess pid=4154) INFO 12-29 02:38:54 [model_runner.py:424] Model loading took 1.92 GiB memory and 3.494649 seconds
+(MainProcess pid=4154) INFO 12-29 02:38:54 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=4154) INFO 12-29 02:38:54 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=4154) INFO 12-29 02:38:55 [gpu_worker.py:669] Initial free memory 59.07 GiB, reserved 0.01 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=4154) INFO 12-29 02:38:55 [kv_cache_utils.py:2327] GPU KV cache size: 3,968 tokens, Maximum concurrency for 640 tokens per request: 6.20x
+(MainProcess pid=4154) INFO 12-29 02:38:56 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4154) INFO 12-29 02:38:56 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/762ba21c44c66ddd221e756595a6182bc6b47b1cdf22e551fc4c7da5c60fa7ee/autotune_configs_dp0_rank0.json
+2026-12-29 02:38:56,219 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=4154) INFO 12-29 02:38:56 [kernel_warmup.py:367] Running FlashInfer autotune with 640 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 640).
+(MainProcess pid=4154) INFO 12-29 02:38:56 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 25.7, 'warps=4': 27.2, 'warps=2,maxnreg=128': 31.4, 'warps=4,maxnreg=128': 30.5} -> {'num_warps': 2}
+2026-12-29 02:38:56,590 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=4154) INFO 12-29 02:38:57 [core.py:402] init engine (profile, create kv cache, warmup model) took 2.83 s
+(MainProcess pid=4154) INFO 12-29 02:38:57 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/10 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 10/10 [00:00<00:00, 5192.26it/s]
+Processed prompts:   0%|          | 0/10 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  10%|█         | 1/10 [00:00<00:05,  1.69it/s, est. speed input: 676.47 toks/s, output: 20.29 toks/s]Processed prompts:  60%|██████    | 6/10 [00:00<00:00,  9.93it/s, est. speed input: 3193.83 toks/s, output: 95.81 toks/s]Processed prompts:  80%|████████  | 8/10 [00:02<00:00,  3.17it/s, est. speed input: 1296.00 toks/s, output: 175.18 toks/s]Processed prompts: 100%|██████████| 10/10 [00:02<00:00,  3.17it/s, est. speed input: 1518.49 toks/s, output: 317.99 toks/s]Processed prompts: 100%|██████████| 10/10 [00:02<00:00,  4.47it/s, est. speed input: 1518.49 toks/s, output: 317.99 toks/s]
+Rendering prompts:   0%|          | 0/1 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 1/1 [00:00<00:00, 2874.78it/s]
+Processed prompts:   0%|          | 0/1 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts: 100%|██████████| 1/1 [00:00<00:00,  9.07it/s, est. speed input: 580.65 toks/s, output: 72.57 toks/s]Processed prompts: 100%|██████████| 1/1 [00:00<00:00,  9.07it/s, est. speed input: 580.65 toks/s, output: 72.57 toks/s]Processed prompts: 100%|██████████| 1/1 [00:00<00:00,  9.01it/s, est. speed input: 580.65 toks/s, output: 72.57 toks/s]
+Rendering prompts:   0%|          | 0/1 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 1/1 [00:00<00:00, 2257.43it/s]
+Processed prompts:   0%|          | 0/1 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.62s/it, est. speed input: 154.54 toks/s, output: 98.90 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.62s/it, est. speed input: 154.54 toks/s, output: 98.90 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.62s/it, est. speed input: 154.54 toks/s, output: 98.90 toks/s]
+(MainProcess pid=4154) INFO 12-29 02:39:01 [block_pool.py:861] Successfully reset prefix cache
+Rendering prompts:   0%|          | 0/1 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 1/1 [00:00<00:00, 2437.13it/s]
+Processed prompts:   0%|          | 0/1 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.57s/it, est. speed input: 158.81 toks/s, output: 101.64 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.57s/it, est. speed input: 158.81 toks/s, output: 101.64 toks/s]Processed prompts: 100%|██████████| 1/1 [00:01<00:00,  1.57s/it, est. speed input: 158.81 toks/s, output: 101.64 toks/s]
+{'without': 239.14, 'with': 45.76} 428 {'stock': None, 'without': 3.092896174863388, 'with': 3.0942622950819674} {'bytes': 53687040, 'written': 9261056, 'read': 7454720, 'saved': 674, 'restored': 428, 'skipped': 0, 'available': 578, 'slots': 0}
+.
+1 passed in 160.90s (0:02:40)
+(MainProcess pid=4802) INFO 12-29 02:39:19 [model_runner.py:424] Model loading took 1.88 GiB memory and 2.962175 seconds
+(MainProcess pid=4802) INFO 12-29 02:39:19 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(MainProcess pid=4802) INFO 12-29 02:39:19 [utils.py:347] Using LBNHC KV cache layout.
+(MainProcess pid=4802) INFO 12-29 02:39:20 [gpu_worker.py:669] Initial free memory 73.45 GiB, reserved 0.02 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(MainProcess pid=4802) INFO 12-29 02:39:20 [kv_cache_utils.py:2327] GPU KV cache size: 5,312 tokens, Maximum concurrency for 640 tokens per request: 8.30x
+(MainProcess pid=4802) INFO 12-29 02:39:21 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4802) INFO 12-29 02:39:21 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/19d26b80314e6de5acc292ead7f07d9350bd3c9e880f31b5f85e68f555170f5c/autotune_configs_dp0_rank0.json
+2026-12-29 02:39:21,635 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(MainProcess pid=4802) INFO 12-29 02:39:21 [kernel_warmup.py:367] Running FlashInfer autotune with 2560 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560).
+(MainProcess pid=4802) INFO 12-29 02:39:21 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 23.2, 'warps=4': 24.3, 'warps=2,maxnreg=128': 27.9, 'warps=4,maxnreg=128': 25.7} -> {'num_warps': 2}
+2026-12-29 02:39:21,983 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(MainProcess pid=4802) INFO 12-29 02:39:22 [core.py:402] init engine (profile, create kv cache, warmup model) took 2.55 s
+(MainProcess pid=4802) INFO 12-29 02:39:22 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 4642.28it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:03,  1.91it/s, est. speed input: 609.63 toks/s, output: 30.48 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  7.57it/s, est. speed input: 2056.18 toks/s, output: 102.81 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  7.57it/s, est. speed input: 3287.69 toks/s, output: 164.38 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00, 10.27it/s, est. speed input: 3287.69 toks/s, output: 164.38 toks/s]
+Rendering prompts:   0%|          | 0/24 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 24/24 [00:00<00:00, 7517.24it/s]
+Processed prompts:   0%|          | 0/24 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   4%|▍         | 1/24 [00:00<00:03,  7.14it/s, est. speed input: 2998.87 toks/s, output: 57.11 toks/s]Processed prompts:  21%|██        | 5/24 [00:00<00:00, 19.79it/s, est. speed input: 7512.23 toks/s, output: 143.08 toks/s]Processed prompts:  38%|███▊      | 9/24 [00:00<00:00, 23.28it/s, est. speed input: 8864.54 toks/s, output: 168.84 toks/s]Processed prompts:  54%|█████▍    | 13/24 [00:00<00:00, 25.26it/s, est. speed input: 9619.66 toks/s, output: 183.23 toks/s]Processed prompts:  71%|███████   | 17/24 [00:00<00:00, 24.04it/s, est. speed input: 9562.19 toks/s, output: 182.13 toks/s]Processed prompts:  88%|████████▊ | 21/24 [00:00<00:00, 24.93it/s, est. speed input: 9839.40 toks/s, output: 187.41 toks/s]Processed prompts: 100%|██████████| 24/24 [00:00<00:00, 24.93it/s, est. speed input: 11239.50 toks/s, output: 214.08 toks/s]Processed prompts: 100%|██████████| 24/24 [00:00<00:00, 26.76it/s, est. speed input: 11239.50 toks/s, output: 214.08 toks/s]
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 5043.50it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:02,  2.38it/s, est. speed input: 875.22 toks/s, output: 76.10 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  6.68it/s, est. speed input: 2103.60 toks/s, output: 192.77 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  6.68it/s, est. speed input: 3318.29 toks/s, output: 308.23 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  9.63it/s, est. speed input: 3318.29 toks/s, output: 308.23 toks/s]
+(MainProcess pid=4802) INFO 12-29 02:39:25 [block_pool.py:861] Successfully reset prefix cache
+Rendering prompts:   0%|          | 0/2 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 2/2 [00:00<00:00, 3121.92it/s]
+Processed prompts:   0%|          | 0/2 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  50%|█████     | 1/2 [00:00<00:00,  2.60it/s, est. speed input: 956.76 toks/s, output: 83.19 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  2.60it/s, est. speed input: 1789.05 toks/s, output: 166.18 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  5.19it/s, est. speed input: 1789.05 toks/s, output: 166.18 toks/s]
+{'without': 3.79, 'with': 3.95, 'int4': 5.7} {'stock': ([0, 0, 0, 0, 0, 0, 0, 0], None, None), 'without': ([0, 0, 0, 0, 0, 0, 0, 0], None, None), 'with': ([320, 320, 320, 320, 320, 320, 320, 320], {'slots': 1691, 'used': 130, 'evictions': 130, 'tokens_found': 2560, 'blocks_gone': 0}, {'bytes': 107374144, 'written': 53008384, 'read': 14825472, 'saved': 4291, 'restored': 995, 'skipped': 0, 'available': 2131, 'slots': 130}), 'int4': ([320, 320, 320, 320, 320, 320, 320, 320], {'slots': 1361, 'used': 150, 'evictions': 150, 'tokens_found': 2560, 'blocks_gone': 0}, {'bytes': 107374144, 'written': 36864000, 'read': 9830400, 'saved': 3600, 'restored': 960, 'skipped': 0, 'available': 960, 'slots': 150})}
+.
+1 passed in 183.73s (0:03:03)
+(EngineCore pid=4998) INFO 12-29 02:39:21 [kernel_warmup.py:367] Running FlashInfer autotune with 2560 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560).
+(EngineCore pid=4998) INFO 12-29 02:39:21 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 23.8, 'warps=4': 24.6, 'warps=2,maxnreg=128': 28.0, 'warps=4,maxnreg=128': 25.7} -> {'num_warps': 2}
+2026-12-29 02:39:22,008 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(EngineCore pid=4998) INFO 12-29 02:39:22 [core.py:402] init engine (profile, create kv cache, warmup model) took 2.53 s
+(EngineCore pid=4998) WARNING 12-29 02:39:22 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=4998) INFO 12-29 02:39:22 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['vllm_c', 'native'], fused_add_rms_norm=['vllm_c', 'native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=4799) WARNING 12-29 02:39:22 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=4799) INFO 12-29 02:39:22 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 3008.83it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:02,  2.44it/s, est. speed input: 780.31 toks/s, output: 39.01 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  8.05it/s, est. speed input: 2263.14 toks/s, output: 113.15 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  8.05it/s, est. speed input: 3614.96 toks/s, output: 180.75 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00, 11.29it/s, est. speed input: 3614.96 toks/s, output: 180.75 toks/s]
+Rendering prompts:   0%|          | 0/24 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 24/24 [00:00<00:00, 7063.60it/s]
+Processed prompts:   0%|          | 0/24 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:   4%|▍         | 1/24 [00:00<00:03,  6.81it/s, est. speed input: 2860.71 toks/s, output: 54.49 toks/s]Processed prompts:  21%|██        | 5/24 [00:00<00:00, 19.18it/s, est. speed input: 7264.95 toks/s, output: 138.37 toks/s]Processed prompts:  38%|███▊      | 9/24 [00:00<00:00, 23.05it/s, est. speed input: 8713.43 toks/s, output: 165.96 toks/s]Processed prompts:  54%|█████▍    | 13/24 [00:00<00:00, 21.34it/s, est. speed input: 8545.09 toks/s, output: 162.76 toks/s]Processed prompts:  71%|███████   | 17/24 [00:00<00:00, 23.22it/s, est. speed input: 9072.52 toks/s, output: 172.81 toks/s]Processed prompts:  88%|████████▊ | 21/24 [00:00<00:00, 24.87it/s, est. speed input: 9513.47 toks/s, output: 181.21 toks/s]Processed prompts: 100%|██████████| 24/24 [00:00<00:00, 24.87it/s, est. speed input: 10865.86 toks/s, output: 206.97 toks/s]Processed prompts: 100%|██████████| 24/24 [00:00<00:00, 25.86it/s, est. speed input: 10865.86 toks/s, output: 206.97 toks/s]
+Rendering prompts:   0%|          | 0/8 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 8/8 [00:00<00:00, 5110.33it/s]
+Processed prompts:   0%|          | 0/8 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  12%|█▎        | 1/8 [00:00<00:03,  2.26it/s, est. speed input: 831.02 toks/s, output: 72.26 toks/s]Processed prompts:  62%|██████▎   | 5/8 [00:00<00:00,  6.17it/s, est. speed input: 1951.06 toks/s, output: 178.79 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  6.17it/s, est. speed input: 3077.12 toks/s, output: 285.83 toks/s]Processed prompts: 100%|██████████| 8/8 [00:00<00:00,  8.93it/s, est. speed input: 3077.12 toks/s, output: 285.83 toks/s]
+(EngineCore pid=4998) INFO 12-29 02:39:25 [block_pool.py:861] Successfully reset prefix cache
+Rendering prompts:   0%|          | 0/2 [00:00<?, ?it/s]Rendering prompts: 100%|██████████| 2/2 [00:00<00:00, 3241.35it/s]
+Processed prompts:   0%|          | 0/2 [00:00<?, ?it/s, est. speed input: 0.00 toks/s, output: 0.00 toks/s]Processed prompts:  50%|█████     | 1/2 [00:00<00:00,  2.36it/s, est. speed input: 867.38 toks/s, output: 75.42 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  2.36it/s, est. speed input: 1621.73 toks/s, output: 150.64 toks/s]Processed prompts: 100%|██████████| 2/2 [00:00<00:00,  4.70it/s, est. speed input: 1621.73 toks/s, output: 150.64 toks/s]
+(MainProcess pid=4799) INFO 12-29 02:39:25 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=4998) INFO 12-29 02:39:25 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=4998) INFO 12-29 02:39:25 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=4998) INFO 12-29 02:39:25 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=4998) INFO 12-29 02:39:25 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+{'without': 3.51, 'with': 4.25, 'int4': 5.45} {'stock': ([0, 0, 0, 0, 0, 0, 0, 0], None, None), 'without': ([0, 0, 0, 0, 0, 0, 0, 0], None, None), 'with': ([320, 320, 320, 320, 320, 320, 320, 320], {'slots': 1691, 'used': 130, 'evictions': 130, 'tokens_found': 2560, 'blocks_gone': 0}, {'bytes': 107374144, 'written': 53417984, 'read': 15566848, 'saved': 4291, 'restored': 1013, 'skipped': 0, 'available': 2131, 'slots': 130}), 'int4': ([320, 320, 320, 320, 320, 320, 320, 320], {'slots': 1361, 'used': 150, 'evictions': 150, 'tokens_found': 2560, 'blocks_gone': 0}, {'bytes': 107374144, 'written': 36864000, 'read': 9830400, 'saved': 3600, 'restored': 960, 'skipped': 0, 'available': 960, 'slots': 150})}
+.
+1 passed in 184.02s (0:03:04)

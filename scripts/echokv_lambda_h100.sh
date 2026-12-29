@@ -180,6 +180,9 @@ want shrink && run shrink $PY evaluation/serving/echokv_mixed_bench.py --shapes 
 want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$MODEL" --kv-cache-gib "$KV" \
   --num-prompts 64 --input-len 1024 --output-len 128 --configs "${CONFIGS[@]}" --out "$OUT/profile.json"
 
+want drop && run drop $PY evaluation/serving/echokv_again.py --drop --docs 40 --model "$MODEL" --kv-cache-gib "$KV" \
+  --configs "${DROP[@]}" --out "$OUT/drop.json"
+
 tput() {  # tput <name> <prompts> <in> <out> <configs...>
   local name=$1 n=$2 i=$3 o=$4; shift 4
   run "$name" $PY evaluation/serving/echokv_throughput.py --model "$MODEL" --kv-cache-gib "$KV" \
@@ -216,9 +219,6 @@ want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$
 
 want again && run again $PY evaluation/serving/echokv_again.py --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${AGAIN[@]}" --out "$OUT/again.json"
-
-want drop && run drop $PY evaluation/serving/echokv_again.py --drop --docs 40 --model "$MODEL" --kv-cache-gib "$KV" \
-  --configs "${DROP[@]}" --out "$OUT/drop.json"
 
 $PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
 if [ ${#FAILED[@]} -gt 0 ]; then

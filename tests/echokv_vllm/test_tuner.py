@@ -205,6 +205,12 @@ def test_over_http(tmp_path):
             time.sleep(0.5)
         assert state["check"]["total"] == 1 and state["tuner"]["lowest"] == 4 and not state["tuner"]["held"]
         assert "echokv_checks_total 1\n" in call("/echokv/metrics") and "echokv_bits 4\n" in call("/echokv/metrics")
+        for _ in range(3):  # no checks of these, so the bits stay (they went to 8 before)
+            text = call("/v1/completions", {**ask, "structured_outputs": {"choice": ["Paris", "Rome"]}})["choices"][0]["text"]
+            assert text in ("Paris", "Rome")
+        state = call("/echokv")
+        assert state["check"]["skipped"] == 3 and state["check"]["total"] == 1 and state["capacity"]["bits"] == 4
+        assert "echokv_checks_skipped_total 3\n" in call("/echokv/metrics")
         assert call("/echokv/bits", {"bits": 6})["bits"] == 6 and call("/echokv")["tuner"]["held"]
         assert call("/v1/completions", ask)["choices"][0]["text"] == answer["choices"][0]["text"]
         for bad in ({"bits": 20}, {"bits": "many"}, {}, []):

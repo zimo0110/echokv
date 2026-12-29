@@ -21,6 +21,7 @@ METRICS = {  # name: (help, where in engine_state)
     "cache_tokens": ("Tokens the KV cache holds at this setting", ("capacity", "tokens")),
     "preempted_total": ("Requests preempted since the start", ("capacity", "preempted")),
     "checks_total": ("Requests compared with full precision since the start", ("check", "total")),
+    "checks_skipped_total": ("Picked requests that could not be checked: structured output, images, adapters and the like", ("check", "skipped")),
     "drift": ("Mean drift of the last checked requests, KL in nats per token", ("check", "recent", "kl")),
     "over_limit_ratio": ("Share of the last checked requests over the limit", ("check", "recent", "over")),
     "limit": ("ECHOKV_CHECK_LIMIT", ("check", "limit")),

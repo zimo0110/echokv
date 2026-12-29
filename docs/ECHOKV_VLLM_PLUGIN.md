@@ -35,7 +35,7 @@ vLLM's attention backend by itself; if you choose another one, the server refuse
   fact can stay below it, which is why the bits do not go below what the model's calibration vouches for (3.5; 4 without a table) unless you set `ECHOKV_MEM_BITS`.
 - **It learns after the fact.** When easy work turns into hard work, a few hundred requests are served with too few bits first, at the least those already running.
 - **One setting for everybody.** If 8% of the traffic is much harder than the rest, all of it may drift too far while the total still says 8%. `echokv_task` shows the drift by kind.
-- **Not checked, so not covered:** requests with images, prompt embeddings or LoRA adapters, and those that ask for `logprob_token_ids` (`skipped` counts them). Checks that a client asked for are reported but do not move the bits.
+- **Not checked, so not covered:** structured output (JSON schemas, choices, forced tool calls: vLLM reports its log-probabilities after the grammar has ruled out tokens, so there is nothing to compare), requests with images, prompt embeddings or LoRA adapters, and those that ask for `logprob_token_ids` (`skipped` and `echokv_checks_skipped_total` count them). They get the bits that the rest of the traffic needs. If hardly anything can be checked, pin the bits yourself.
 
 **What it costs.** A check is one prefill of prompt and answer, ahead of waiting requests and without the prefix cache. At 2% that is little, but with long cached prompts it can be a large part of all prefill work:
 lower `ECHOKV_CHECK_RATE` there.
@@ -83,8 +83,9 @@ Runtime control (read state, freeze, set tiers or τ) goes through
 
 `ECHOKV_CHECK_RATE=0.01` sends 1% of the finished requests, prompt and answer, through the model once more as a prompt. A prompt chunk reads its own keys and
 values exactly, so that gives (nearly) full-precision predictions to compare the served ones with. It works with `vllm serve` and on stock vLLM (`ECHOKV_ENABLE=0`), and clients
-do not notice, except that a check takes one prefill. In Python: `control.engine_state(llm)["check"]`, `control.finish_checks(llm)`. A request can ask for a check, or refuse, with
-`extra_args={"echokv_check": True, "echokv_task": "facts"}` (`vllm_xargs` over HTTP).
+do not notice, except that a check takes one prefill. In Python: `control.engine_state(llm)["check"]`, `control.finish_checks(llm)`. `extra_args={"echokv_task": "facts"}` (`vllm_xargs` over
+HTTP) reports a request under that name (at most 50 names), `{"echokv_check": False}` refuses its check, and `True` asks for one. Asking works with `ECHOKV_CHECK_RATE=0` or `ECHOKV_CHECK_ASKED=1` only,
+since it lets a client buy a prefill of its whole prompt; the result is reported but does not move the bits.
 
 It uses `prompt_logprobs`. vLLM's V2 runner (the default on CUDA) computes them 1,024 tokens at a time; the older V1 runner does all at once, which can run out of memory on long prompts.
 

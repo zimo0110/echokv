@@ -10,8 +10,11 @@ the two, averaged over the answer. No second model is needed, and clients see no
 * A prompt longer than one chunk reads its earlier chunks from the cache. Then the check's blocks are the last to give up
   precision; otherwise nobody reads them, so they are the first (engine.py tells the workers).
 
-* A client can ask for a check of its own request (``extra_args={"echokv_check": True}``, ``vllm_xargs`` over HTTP). It is reported like the
+* A client can ask for a check of its own request (``extra_args={"echokv_check": True}``, ``vllm_xargs`` over HTTP) if the operator allows it
+  (``ECHOKV_CHECK_ASKED``): it costs a whole prefill, however cheap the request was. It waits behind the other requests and is reported like the
   others, but does not move the bits: otherwise a few requests that always fail could take half of the cache away from everybody.
+* Structured output (JSON schemas, choices, forced tool calls) is not checked: vLLM reports its log-probabilities after the grammar has ruled out
+  tokens, so they differ from full precision whatever the cache does.
 * An error in a check costs that check, never the server.
 
 This module needs no EchoKV cache: on stock vLLM it shows how close to zero the measurement gets.
@@ -22,6 +25,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import random
 import time
 from collections import deque
@@ -36,6 +40,7 @@ logger = logging.getLogger("vllm.echokv")
 
 TOP = 20
 PREFIX = "echokv-check-"
+TASKS, TASK_NAME = 50, 64  # names of tasks to keep apart, and their length: clients choose them
 
 
 def drift(ref: tuple[np.ndarray, np.ndarray], new: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
@@ -45,7 +50,8 @@ def drift(ref: tuple[np.ndarray, np.ndarray], new: tuple[np.ndarray, np.ndarray]
     (a, p), (b, q) = ref, new
     first = np.arange(a.shape[1]) == 0
     once = lambda ids: ~(first & (ids[:, :1] == ids[:, 1:]).any(1, keepdims=True))  # the token itself may be in the top
-    same = (a[:, :, None] == b[:, None, :]) & once(a)[:, :, None] & once(b)[:, None, :]
+    listed = lambda x: x != -np.inf  # NaN stays, and makes the result NaN  # noqa: E731
+    same = (a[:, :, None] == b[:, None, :]) & (once(a) & listed(p))[:, :, None] & (once(b) & listed(q))[:, None, :]
     row, i, j = np.nonzero(same)
     lp, lq = p[row, i].astype(np.float64), q[row, j].astype(np.float64)
     add = lambda x: np.bincount(row, weights=x, minlength=len(a))
@@ -85,6 +91,8 @@ class Checker:
 
     def __init__(self, cfg: CheckConfig, submit, max_chunk: int | None = None) -> None:
         self.cfg, self.submit, self.max_chunk = cfg, submit, max_chunk
+        self.ahead = None  # ``submit`` for checks of requests picked here, not asked for by a client (engine.py: before the requests that wait)
+        self.tasks: set[str] = set()
         self.rng = random.Random(cfg.seed)
         self.hasher = None  # set by engine.py: gives requests their prefix-cache keys
         self.bits = lambda: None  # the memory setting, for the log
@@ -107,12 +115,14 @@ class Checker:
         sp = request.sampling_params
         extra = (sp.extra_args or {}) if sp is not None else {}
         pick = extra.get("echokv_check")
+        if pick and not self.cfg.asked:
+            pick = None
         if not (self.rng.random() < self.rate if pick is None else pick):
             return
         if (
             # An adapter may be gone by the time the check runs, and the workers would fail to load it.
             sp is None or request.mm_features or request.prompt_embeds is not None or request.resumable or request.lora_request is not None
-            or sp.logprob_token_ids or not request.prompt_token_ids
+            or request.use_structured_output or sp.logprob_token_ids or not request.prompt_token_ids
         ):
             self.skipped += 1
             return
@@ -120,7 +130,12 @@ class Checker:
         if columns is None or 0 <= columns < TOP:
             request.sampling_params = sp = copy.copy(sp)  # the caller's own object stays as it is
             sp.logprobs = TOP
-        self.serving[request.request_id] = Served(request, columns, str(extra.get("echokv_task", "")), pick is not None)
+        task = str(extra.get("echokv_task", ""))[:TASK_NAME]
+        if task not in self.tasks and len(self.tasks) >= TASKS:
+            task = "other"
+        else:
+            self.tasks.add(task)
+        self.serving[request.request_id] = Served(request, columns, task, pick is not None)
 
     def absorb(self, outputs: dict) -> None:
         """Look through a step's ``{client: EngineCoreOutputs}``: keep what checks need, hide what they caused."""
@@ -229,7 +244,7 @@ class Checker:
             cache_salt=rid, block_hasher=self.hasher,
         )
         n = served.served_at[0]
-        self.submit(request)
+        (self.submit if served.asked or self.ahead is None else self.ahead)(request)
         self.running[rid] = Check(request, served.task, len(r.prompt_token_ids), answer, (ids, lps), r.request_id, served.asked, served.served_at[1:] / n if n else None)
 
     def note(self, tokens: dict[str, int], setting: float, full: bool, real: float) -> None:
@@ -275,9 +290,10 @@ class Checker:
         ids[-1, 0] = c.answer[-1] if hit.size else -1
         lps[-1, 0] = lps[-1, 1 + hit[0]] if hit.size else -np.inf
         kl, changed = drift((ids, lps), c.served)
+        number = lambda x: float(x) if np.isfinite(x) else None  # JSON has no NaN  # noqa: E731
         r = {
-            "request": c.source, "task": c.task, "prompt_tokens": c.prompt, "tokens": len(kl), "kl": float(kl.mean()),
-            "kl_max": float(kl.max()), "changed": int(changed.sum()), "over": not kl.mean() <= self.cfg.limit,  # NaN is no pass
+            "request": c.source, "task": c.task, "prompt_tokens": c.prompt, "tokens": len(kl), "kl": number(kl.mean()),
+            "kl_max": number(kl.max()), "changed": int(changed.sum()), "over": not kl.mean() <= self.cfg.limit,  # NaN is no pass
             "bits": self.bits(), "time": time.time(),
         }
         if c.served_at is not None:
@@ -294,7 +310,7 @@ class Checker:
             s = self.summary(self.cfg.every)
             logger.info(
                 "EchoKV check: last %d requests drifted %.4f nats per token on average, %.0f%% more than %g; "
-                "the most likely token changed %d times in %d", s["checks"], s["kl"], 100 * s["over"], self.cfg.limit,
+                "the most likely token changed %d times in %d", s["checks"], math.nan if s["kl"] is None else s["kl"], 100 * s["over"], self.cfg.limit,
                 s["changed"], s["tokens"],
             )
 
@@ -305,15 +321,17 @@ class Checker:
         results = list(self.results)[-last if last else 0 :]
 
         def of(rs):
-            kl = np.array([r["kl"] for r in rs])
+            kl = np.array([r["kl"] for r in rs if r["kl"] is not None])
             return {
-                "checks": len(rs), "kl": float(kl.mean()) if rs else None, "kl_90": float(np.quantile(kl, 0.9)) if rs else None,
+                "checks": len(rs), "kl": float(kl.mean()) if kl.size else None, "kl_90": float(np.quantile(kl, 0.9)) if kl.size else None,
                 "over": float(np.mean([r["over"] for r in rs])) if rs else None,
                 "tokens": sum(r["tokens"] for r in rs), "changed": sum(r["changed"] for r in rs),
             }
 
-        tasks = sorted({r["task"] for r in results})
+        tasks: dict[str, list] = {}
+        for r in results:
+            tasks.setdefault(r["task"], []).append(r)
         return {
-            **of(results), "total": self.count, "recent": of(results[-50:]), "limit": self.cfg.limit, "by_task": {t: of([r for r in results if r["task"] == t]) for t in tasks},
+            **of(results), "total": self.count, "recent": of(results[-50:]), "limit": self.cfg.limit, "by_task": {t: of(tasks[t]) for t in sorted(tasks)},
             "serving": len(self.serving), "waiting": len(self.running), "skipped": self.skipped,
         }

@@ -50,8 +50,10 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
 
 Quality checks on live traffic (check.py). They also work on stock vLLM, with ECHOKV_ENABLE=0:
 
-    ECHOKV_CHECK_RATE       share of requests to check, e.g. 0.01 (default: unset, no checks at all). A request can ask for
-                            a check or refuse it with ``extra_args={"echokv_check": True}``; 0 checks only those
+    ECHOKV_CHECK_RATE       share of requests to check, e.g. 0.01 (default: unset, no checks at all). A request can refuse
+                            its check with ``extra_args={"echokv_check": False}``. 0: only those that ask for one with True
+    ECHOKV_CHECK_ASKED      1 to grant requests the checks they ask for. Each costs a prefill of the whole prompt, so not for
+                            clients you do not trust (default: 1 if ECHOKV_CHECK_RATE=0, else 0)
     ECHOKV_CHECK_LIMIT      drift a request may have, KL in nats per token (default 0.002: 7-8B models at INT4 mostly
                             drift more, at 3.5 bits live mostly less). Only counted, unless ECHOKV_AUTO=1
     ECHOKV_CHECK_LOG        append every result to this file, one JSON object per line
@@ -76,7 +78,7 @@ from echokv_vllm.quant import SUPPORTED_BITS
 
 logger = logging.getLogger("vllm.echokv")
 
-FLAGS = ("ENABLE", "AUTO", "LIVE", "FROZEN", "HOST_EVICTED", "CUDAGRAPH", "CHECK_HOST_SLOTS", "AUTOTUNE", "DISABLE_TRITON", "ANY_VLLM")
+FLAGS = ("ENABLE", "AUTO", "LIVE", "FROZEN", "HOST_EVICTED", "CUDAGRAPH", "CHECK_HOST_SLOTS", "CHECK_ASKED", "AUTOTUNE", "DISABLE_TRITON", "ANY_VLLM")
 NAMES = FLAGS + (
     "AUTO_SHARE", "AUTO_FLOOR", "MEM_BITS", "SCORES", "LIVE_INTERVAL", "INIT_BITS", "MAX_BITS", "FIXED_BITS", "TAU0", "L0", "TAU_SCALING", "ALPHA",
     "CANARY_INTERVAL", "KREF_WINDOW", "CANARY_MAX_Q", "K_GROUP", "V_GROUP", "RESIDUAL_SLOTS", "START_BITS", "HOST_GIB",
@@ -112,6 +114,7 @@ class CheckConfig:
     log: str | None = None
     every: int = 20
     seed: int | None = None
+    asked: bool = True  # clients may ask for checks
 
 
 def check_names() -> None:
@@ -149,6 +152,7 @@ def load_check() -> CheckConfig | None:
     cfg = CheckConfig(
         rate=rate, limit=_get("ECHOKV_CHECK_LIMIT", CheckConfig.limit, float), log=_get("ECHOKV_CHECK_LOG", None, str),
         every=_get("ECHOKV_CHECK_EVERY", 20, int), seed=_get("ECHOKV_CHECK_SEED", None, int),
+        asked=_get("ECHOKV_CHECK_ASKED", "0" if rate else "1", str) == "1",
     )
     if not 0 <= rate <= 1 or cfg.limit <= 0 or cfg.every < 1:
         raise ValueError("ECHOKV_CHECK_RATE must be from 0 to 1, ECHOKV_CHECK_LIMIT above 0 and ECHOKV_CHECK_EVERY at least 1")

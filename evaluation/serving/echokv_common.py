@@ -39,7 +39,8 @@ CONFIGS = {
     "echokv-auto": {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1"},
     **{f"echokv-auto-low{again}": {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1", "ECHOKV_MEM_BITS": "3", "ECHOKV_CHECK_LIMIT": "0.0015",
                                    "ECHOKV_CHECK_RATE": "0.05", "ECHOKV_CHECK_SEED": seed} for again, seed in (("", "0"), ("-again", "1"))},
-    # vLLM's own 4-bit caches.
+    # vLLM's own compressed caches.
+    "vllm-fp8": {"ECHOKV_ENABLE": "0", "BENCH_KV_DTYPE": "fp8"},
     "vllm-int4": {"ECHOKV_ENABLE": "0", "BENCH_KV_DTYPE": "int4_per_token_head"},
     "vllm-turboquant4": {"ECHOKV_ENABLE": "0", "BENCH_KV_DTYPE": "turboquant_4bit_nc"},
     # What a prefix cache in the CPU's memory is worth without the rest: INT4 everywhere, and stock vLLM with its own offloading.

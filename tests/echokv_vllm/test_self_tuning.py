@@ -241,6 +241,59 @@ def test_only_requests_picked_at_random_move_the_bits():
     assert served_and_checked(c, "c", damage=np.nan) and told == [False, True]  # NaN is no pass
 
 
+def test_clients_ask_for_checks_only_where_that_is_allowed():
+    """A check costs a prefill of the whole prompt, so asking must not be free for everybody, nor get ahead of the other requests."""
+    from echokv_vllm.check import Checker
+
+    asked, picked = [], []
+    c = Checker(CheckConfig(rate=0, asked=False), asked.append)
+    c.ahead = picked.append
+    assert not served_and_checked(c, extra_args={"echokv_check": True}) and not c.skipped
+    c.rate, c.judge = 1, lambda *a: True
+    assert served_and_checked(c, "b", extra_args={"echokv_check": True}) and "counted" in c.results[-1]  # picked at random: like any other
+    assert not served_and_checked(c, "c", extra_args={"echokv_check": False})
+    assert len(picked) == 1 and not asked
+    c.cfg = CheckConfig(rate=0)
+    assert served_and_checked(c, "d", extra_args={"echokv_check": True}) and len(asked) == 1 and "counted" not in c.results[-1]
+
+
+def test_structured_output_is_not_checked():
+    """vLLM reports its log-probabilities after the grammar has ruled out tokens: every check would fail, whatever the cache does."""
+    from vllm.sampling_params import StructuredOutputsParams
+
+    from echokv_vllm.check import Checker
+
+    c = Checker(CheckConfig(rate=1), None)
+    c.arrived(r := request("a", [1, 2], structured_outputs=StructuredOutputsParams(choice=["yes", "no"])))
+    assert not c.serving and c.skipped == 1 and r.sampling_params.logprobs is None
+
+
+def test_results_are_valid_json_whatever_the_numbers():
+    from echokv_vllm.check import Checker, drift
+
+    ids, lps = top20(torch.randn(2, 100))
+    ruled_out = lps.copy()
+    ruled_out[0, 5:] = -np.inf  # e.g. a processor that allows four tokens
+    ruled_out[0, :5] -= np.log(np.exp(lps[0, 1:5]).sum())
+    for a, b in ((lps, ruled_out), (ruled_out, lps)):
+        kl = drift((ids, a), (ids, b))[0]
+        assert np.isfinite(kl).all() and kl[0] > 0.1 and kl[1] < 1e-9
+    c = Checker(CheckConfig(rate=1), lambda r: None)
+    assert served_and_checked(c, damage=np.nan) and c.results[-1]["over"] and c.summary()["kl"] is None
+    assert served_and_checked(c, "b") and c.summary()["kl"] < 1e-9 and c.summary()["over"] == 0.5
+    json.dumps([*c.results, c.summary()], allow_nan=False)
+
+
+def test_task_names_are_the_clients_choice_but_not_without_end():
+    from echokv_vllm.check import TASK_NAME, TASKS, Checker
+
+    c = Checker(CheckConfig(rate=1), lambda r: None)
+    for i in range(TASKS + 20):
+        served_and_checked(c, f"r{i}", extra_args={"echokv_task": f"{i}" + "x" * 1000})
+    s = c.summary()["by_task"]
+    assert len(s) == TASKS + 1 and s["other"]["checks"] == 20 and max(map(len, s)) == TASK_NAME
+
+
 def test_an_error_in_a_check_does_not_reach_the_server(tmp_path):
     from echokv_vllm.check import Checker
 
@@ -285,7 +338,12 @@ def test_check_blocks_give_up_precision_first_only_if_nobody_reads_them():
 def test_settings(monkeypatch):
     assert load_check() is None
     monkeypatch.setenv("ECHOKV_CHECK_RATE", "0.01")
-    assert load_check() == CheckConfig(rate=0.01)
+    assert load_check() == CheckConfig(rate=0.01, asked=False)
+    monkeypatch.setenv("ECHOKV_CHECK_ASKED", "1")
+    assert load_check().asked
+    monkeypatch.delenv("ECHOKV_CHECK_ASKED")
+    monkeypatch.setenv("ECHOKV_CHECK_RATE", "0")
+    assert load_check().asked
     monkeypatch.setenv("ECHOKV_CHECK_RATE", "2")
     with pytest.raises(ValueError):
         load_check()

@@ -225,7 +225,7 @@ class EchoKVScheduler:
             if cap is None:
                 raise ValueError("ECHOKV_AUTO=1 does not work with this model: it has more than one kind of KV cache")
             self.echokv_tuner = Tuner(cap.bits, cap.mem_bits, cfg.auto_share, highest=cap.highest())
-            self.echokv_check.judge, self.echokv_check.submit = self._judge, self._check_next
+            self.echokv_check.judge, self.echokv_check.ahead = self._judge, self._check_next
             self._search()
             logger.info(
                 "EchoKV sets its own bits: from %g, never below %g. At most %.0f%% of requests may drift more than %g nats per token from full precision; "

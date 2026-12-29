@@ -201,7 +201,7 @@ def report(results: dict) -> str:
     if checks:
         out += ["| the server's own checks | checks | their mean KL x 1000 | the same requests against stock | verdicts that agree |", "|---|---:|---:|---:|---:|"]
         for name, r in checks:
-            c = r["checks"]
+            c = [x for x in r["checks"] if x["kl"] is not None]
             a, b, lim = np.array([x["kl"] for x in c]), np.array([r["kl"][x["request"]] for x in c]), r["check"]["limit"]
             out.append(f"| {name} | {len(c)} | {a.mean() * 1e3:.2f} | {b.mean() * 1e3:.2f} | {((a > lim) == (b > lim)).mean():.0%} |")
     return "\n".join(out)

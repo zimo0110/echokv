@@ -22,17 +22,20 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Next: does auto beat fixed settings? (about $3, 40 minutes)
+## Running: does auto beat fixed settings, and are its answers still right? (2026-12-29, at most $4.75)
 
 The first run of `ECHOKV_AUTO` found a bug, the second was too short to show where the fixed version settles, and plain INT4 is missing from both (RESULTS.md, first results section).
 
 ```
-modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup auto" --hours 0.8 \
-  --settings "STEP_LIMIT=45m; AUTO=stock echokv-int4 echokv-auto-low echokv-auto echokv-4bit-live-auto echokv-auto-low-again; AUTO_ARGS=--requests 800"
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup auto tasks" --hours 0.98 \
+  --settings "STEP_LIMIT=42m; AUTO=stock echokv-int4 echokv-auto echokv-auto-low echokv-4bit-live-auto; AUTO_ARGS=--requests 800; TASKS=echokv-auto vllm-int4; TASK_ARGS=--gsm8k 1319 --retrieval 48 --passages 0"
 ```
 
-- **Good:** both `auto-low` runs at most 15% over 0.0015 in the second half of every phase, `auto` the same over 0.002, and at least the speed of the fixed setting that also manages that.
-- **Bad:** fixed 4 bits live or INT4 keeps the same limit at the same speed. Then auto is worth having as a safety net, not for speed, and we should say so.
+Marks set before the run:
+
+- **Keeps its promise:** in the second half of every phase at most 15% of the requests over the limit: `auto` over 0.002, `auto-low` over 0.0015.
+- **Worth it for speed:** at least the speed of the fixed setting (INT4 or 4 bits live) that keeps the same limit. If a fixed setting keeps it at the same speed, auto is a safety net, not a speed gain, and we say so.
+- **Right answers:** all 1,319 GSM8K questions with a full cache: no significant loss against stock on the same questions (paired test; stock 78.8% and INT4 78.2% are from `20261227_230655/`), and 96 of 96 facts found.
 
 ## Decisions
 

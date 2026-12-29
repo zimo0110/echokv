@@ -96,6 +96,8 @@ def child(args) -> None:
         kw["gpu_memory_utilization"] = float(os.environ.get("ECHOKV_GPU_UTIL", "0.7"))
         if echokv:
             kw["attention_config"] = {"backend": "CUSTOM"}
+    if "BENCH_KV_DTYPE" in os.environ:  # vLLM's own compressed caches
+        kw["kv_cache_dtype"] = os.environ["BENCH_KV_DTYPE"]
     llm = LLM(**kw)
     tok = llm.get_tokenizer()
     cache = llm.llm_engine.vllm_config.cache_config

@@ -165,7 +165,7 @@ def rows(name: str, r: dict, limit: float) -> list[dict]:
         a, b = np.quantile(ended[mine], (0.1, 0.9))
         inside = (ended > a) & (ended <= b)
         bits = [t["bits"] for t in r["track"] if "bits" in t and a <= t["time"] <= b]
-        late = [t["bits_in_force"] for t in r["track"] if "bits" in t and ended[half].min() <= t["time"] <= ended[half].max()]
+        late = [t.get("bits_in_force", t["bits"]) for t in r["track"] if "bits" in t and ended[half].min() <= t["time"] <= ended[half].max()]
         out.append({"phase": title, "over_all": None if kl is None else float((kl[mine] > limit).mean()),
                     "over": None if kl is None else float((kl[half] > limit).mean()), "kl": None if kl is None else float(kl[half].mean()),
                     "interval": None if kl is None else interval(kl[half] > limit), "first": None if kl is None else float((kl[mine[:100]] > limit).mean()),

@@ -30,6 +30,8 @@ class Message:
     keep: list[int] = field(default_factory=list)  # a check's blocks: they give up precision last
     low: list[int] = field(default_factory=list)  # ... first: nobody reads them
     done: list[int] = field(default_factory=list)  # ... no longer needed. They may have a new owner in this step
+    evicted: list[tuple] = field(default_factory=list)  # block vLLM gives away, slot for what it holds, may the slot have it already?
+    loads: list[tuple] = field(default_factory=list)  # for a request: blocks to fill, their slots, their numbers, its block count
 
 
 message: Message | None = None  # of the step being executed

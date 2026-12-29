@@ -34,8 +34,17 @@ CONFIGS = {
     # The same as live-auto, with copies of what blocks give up in the CPU's memory (spare.py).
     **{f"echokv-{b}bit-live-auto-spare": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": "1", "ECHOKV_HOST_GIB": "12"}
        for b in ("3", "3.5")},
+    # What a prefix cache in the CPU's memory is worth without the rest: INT4 everywhere, and stock vLLM with its own offloading.
+    "echokv-int4-spare": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4", "ECHOKV_HOST_GIB": "12"},
+    "stock-offload": {"ECHOKV_ENABLE": "0", "BENCH_OFFLOAD_GIB": "12"},
     **{f"echokv-{b}bit-generic": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "generic"} for b in ("3", "3.5")},
 }
+
+
+def offload_args() -> dict:
+    """Engine arguments for vLLM's own offloading, if this process's configuration asks for it."""
+    gib = os.environ.get("BENCH_OFFLOAD_GIB")
+    return {"kv_offloading_size": float(gib)} if gib else {}
 
 
 def is_echokv(config: str) -> bool:

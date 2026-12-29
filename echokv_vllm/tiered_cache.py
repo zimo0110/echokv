@@ -178,7 +178,7 @@ def make_stores(layout: TieredLayout, buf: torch.Tensor, num_blocks: int, residu
         st.all_headers = headers
     pool.stores = stores
     pool.set_pages(layout.page_bytes, layout.chunk_bytes)
-    if host_bytes and not only_int4:
+    if host_bytes:
         pool.spare = SpareCopies(layout, layers, num_blocks, host_bytes, buf.device)
     return stores
 
@@ -394,11 +394,11 @@ class TieredKVCache:
         return k_out, v_out
 
 
-def prepare(stores: list[TieredKVCache], plan: WritePlan, want, live=None) -> tuple[np.ndarray, np.ndarray] | None:
+def prepare(stores: list[TieredKVCache], plan: WritePlan, want, live=None, load=None) -> tuple[np.ndarray, np.ndarray] | None:
     """Host side of a step's writes in every layer: seal evicted groups, open blocks.
 
     ``want`` is the tier to open at, per layer or one for all. Returns the blocks opened and their page
-    headers ``[layers, n, 16]`` (see ``ChunkPool.open``), or None.
+    headers ``[layers, n, 16]`` (see ``ChunkPool.open``, also for ``load``), or None.
     """
     pool = stores[0].pool
     if len(stores) != pool.layers:
@@ -415,9 +415,11 @@ def prepare(stores: list[TieredKVCache], plan: WritePlan, want, live=None) -> tu
         fresh = plan.touched_np[pool.tag[0, plan.touched_np] == 0]
         if fresh.size:
             opens = np.union1d(opens, fresh)
+    if load is not None:
+        opens = np.union1d(opens, load[0])
     if not opens.size:
         return None
-    return opens, pool.open(opens, want, protect=plan.touched_np, live=live)
+    return opens, pool.open(opens, want, protect=plan.touched_np, live=live, load=load)
 
 
 def header_rows(stores: list[TieredKVCache], opened: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
@@ -427,21 +429,23 @@ def header_rows(stores: list[TieredKVCache], opened: tuple[np.ndarray, np.ndarra
     return rows, headers.reshape(-1).view(np.int64).reshape(-1, 2)
 
 
-def write_layers(stores: list[TieredKVCache], keys, values, slots: torch.Tensor, want, krefs=None) -> None:
+def write_layers(stores: list[TieredKVCache], keys, values, slots: torch.Tensor, want, krefs=None, load=None) -> None:
     """Quantize and store ``keys[i]``/``values[i]`` ``[n, H, D]`` of every layer at ``slots`` (-1 = skip).
 
-    The standalone path (tests, tools): plan, prepare and apply in one call.
+    The standalone path (tests, tools): plan, prepare and apply in one call. ``load``: see ``ChunkPool.open``.
     """
-    from echokv_vllm.kernels.shrink import flush
+    from echokv_vllm.kernels.shrink import flush, grow
 
-    shared = stores[0].shared
-    plan = shared.planner.plan(slots.detach().cpu())
-    opened = prepare(stores, plan, want)
-    shared.commit(plan)
+    shared, loaded = stores[0].shared, None if load is None else load[0]
+    plan = shared.planner.plan(slots.detach().cpu(), loaded)
+    opened = prepare(stores, plan, want, load=load)
+    shared.commit(plan, loaded)
     meta, extra = stage_plan(plan, stores[0].device, None if opened is None else header_rows(stores, opened))
     shared.apply_res_map(*extra[:4])
     flush(stores)
     if opened is not None:
         stores[0].write_headers(extra[4], extra[5])
+    if load is not None:
+        grow(stores)
     for st, k, v, r in zip(stores, keys, values, krefs or [None] * len(stores)):
         st.apply(meta, k, v, r)

@@ -105,7 +105,7 @@ def check(a) -> dict:
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "evaluation", "serving"))
     from echokv_vllm import control
 
-    kw = {k: a[k] for k in ("max_model_len", "max_num_batched_tokens", "enable_prefix_caching") if k in a}
+    kw = {k: a[k] for k in ("max_model_len", "max_num_batched_tokens", "enable_prefix_caching", "dtype") if k in a}
     llm = engine(max_num_seqs=a.get("seqs", 8), kv_cache_memory_bytes=int(a["mib"] * 2**20), logits_processors=["echokv_force:ForceTokens"], **kw)
     params = [SamplingParams(temperature=0, max_tokens=len(f), ignore_eos=True, logprobs=a.get("logprobs"),
                              extra_args={"force": f, "start": len(p)}) if f else
@@ -140,14 +140,16 @@ def again(a) -> dict:
         st = llm.apply_model(control.get_state)[0] if on else None
         assert not on or all(x["tiers_in_sync"] for x in st["layers"])
         return {"top": [[{int(t): x.logprob for t, x in d.items()} for d in o.outputs[0].logprobs] for o in outs],
-                "cached": [o.num_cached_tokens for o in outs], "bits": st and st["avg_bits_now"], "grown": st and st["grown_blocks"], "spare": st and st["spare"]}
+                "cached": [o.num_cached_tokens for o in outs], "host": control.engine_state(llm)["host"] if on else None, "bits": st and st["avg_bits_now"], "grown": st and st["grown_blocks"], "spare": st and st["spare"]}
 
     first = serve(a["first"])
     others = [[rng.randrange(100, 30000) for _ in range(a["other_tokens"])] for _ in range(a["others"])]
     llm.generate([{"prompt_token_ids": p} for p in others], SamplingParams(temperature=0, max_tokens=8, ignore_eos=True))
     if a.get("bits"):
         control.set_bits(llm, a["bits"])
-    return {"first": first, "second": serve(a["second"])}
+    second = serve(a["second"])
+    llm.reset_prefix_cache()
+    return {"first": first, "second": second, "after_reset": serve(a["second"][:2])["cached"]}
 
 
 if __name__ == "__main__":

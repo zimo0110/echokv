@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-from echokv_common import CONFIGS, kv_cache_bytes
+from echokv_common import CONFIGS, kv_cache_bytes, offload_args
 
 
 def child(args) -> None:
@@ -33,8 +33,9 @@ def child(args) -> None:
         max_num_seqs=args.max_num_seqs,
         tensor_parallel_size=args.tp,
         block_size=args.block_size,
-        enable_prefix_caching=False,
+        enable_prefix_caching=args.prefix_caching,
         enforce_eager=args.enforce_eager,
+        **offload_args(),
     )
     if torch.cuda.is_available():
         # vLLM refuses to start unless free memory covers this fraction of the
@@ -87,6 +88,7 @@ def main() -> None:
     p.add_argument("--input-len", type=int, default=512)
     p.add_argument("--output-len", type=int, default=128)
     p.add_argument("--enforce-eager", action="store_true")
+    p.add_argument("--prefix-caching", action="store_true", help="no prompt shares a prefix, but blocks are kept until they are needed (and copied, with a host tier)")
     p.add_argument("--configs", nargs="*", default=list(CONFIGS))
     p.add_argument("--out", default="echokv_throughput.json")
     p.add_argument("--max-num-seqs", type=int, default=256)

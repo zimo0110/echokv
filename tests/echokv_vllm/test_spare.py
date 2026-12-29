@@ -224,6 +224,106 @@ def test_setting(monkeypatch):
     assert load_config().host_gib == 2
 
 
+def advance(path, now):
+    """A block's tiers so far, after it went to ``now``: back up along them, or down."""
+    while path and path[-1] < now:
+        path.pop()
+    if not path or now < path[-1]:
+        path.append(now)
+
+
+@pytest.mark.parametrize("only_int4", [False, True])
+@pytest.mark.parametrize("seed", range(4))
+def test_random_traffic_through_the_host(seed, only_int4):
+    """Blocks are taken away and their content comes back in other blocks, often in the step that evicts from the same block, at
+    whatever tier there is room for. A slot that the ring still promises holds the right data; the others are never offered."""
+    shape, n, L, rng = SHAPES[0], 16, 2, np.random.default_rng(seed)
+    h, d, bs, kg, vg = shape
+    layout = TieredLayout(num_kv_heads=h, head_size=d, block_size=bs, mem_bits=4 if only_int4 else 3, k_group=kg, v_group=vg)
+    kw = dict(only_int4=True) if only_int4 else dict(priced=True)
+    stores = new_stores(layout, n, L, residual_slots=16, device=DEVICE, host_bytes=40 * 18432, **kw)
+    pool, spare = stores[0].pool, stores[0].pool.spare
+    kept, holds, slot_of, loads, fails, tiers = {}, {}, {}, 0, 0, set()  # content -> K, V, path of each layer; block -> content; -> slot
+    for t in range(120):
+        base, want = spare.head, None
+        order = rng.permutation(n)
+        old = [c for c in slot_of if c not in holds.values()]
+        ready = [c for c in old if spare.tiers_of(np.array([slot_of[c]])).all()]
+        fails += len(old) - len(ready)
+        back = [ready[i] for i in rng.permutation(len(ready))[: rng.integers(0, 4)]]
+        new, into = int(order[0]), order[1 : 1 + len(back)]
+        gone = [int(b) for b in [new, *into] if int(b) in holds]
+        if gone:
+            slots = []
+            for b in gone:
+                c = holds.pop(b)
+                slot_of.setdefault(c, len(slot_of))
+                slots.append(slot_of[c])
+            spare.evict(stores[0], np.array(gone), np.array(slots))
+        pool.shared.planner.step += 1
+        if back:
+            pool.place(into, np.arange(into.size), np.full(into.size, 9))
+            want = (into, np.array([slot_of[c] for c in back]))
+        kv = [data(shape, 1, 1000 * t + i) for i in range(L)]
+        write_layers(stores, *zip(*kv), new * bs + torch.arange(bs, device=DEVICE), 4 if only_int4 else 8, load=want)
+        spare.end_step()
+        assert spare.head <= base + spare.size // 4
+        kept[t] = [[*kv[l], []] for l in range(L)]
+        holds[new] = t
+        for b, c in zip(into.tolist(), back):
+            holds[b] = c
+            loads += 1
+            for l, (_, _, path) in enumerate(kept[c]):
+                advance(path, int(spare.tier[l, b]))  # straight from the copy, whatever the block was last
+
+        def note():
+            for b, c in holds.items():
+                for l, (_, _, path) in enumerate(kept[c]):
+                    advance(path, int(pool.on_device[l, b]))
+
+        note()
+        if not only_int4:
+            in_use(pool, rng.permutation(list(holds))[:4], 40)
+            pool._rescore(np.arange(n))
+            pool.grow(NONE)
+            shrink.flush(stores)
+            shrink.grow(stores)
+            assert pool.free + int(NEXTRA[pool.tag].sum()) == pool.size
+        assert all(st.tiers_in_sync() for st in stores)
+        note()
+        for b, c in holds.items():
+            for l, (k, v, path) in enumerate(kept[c]):
+                tiers.add(path[-1])
+                for got, exact in zip(gathered(stores[l], b, shape), round_trips(shape, k, v, path)):
+                    torch.testing.assert_close(got, exact, rtol=0, atol=0)
+    assert loads > 60 and fails > 60 and spare.head > 3 * spare.size  # came back, was forgotten, and the ring went round
+    assert tiers == ({4} if only_int4 else {2, 4, 8})
+
+
+def test_loading_a_block_that_a_finished_request_left_half_written():
+    """Its open K group must not be read in place of the loaded keys."""
+    shape = SHAPES[0]
+    bs = shape[2]
+    stores = make(shape, 8, 4)
+    kv = [data(shape, 1, 1)]
+    write(stores, shape, 1, kv, 8)
+    stores[0].pool.spare.evict(stores[0], np.array([1]), np.array([5]))
+    stores[0].pool.spare.end_step()
+    k, v = data(shape, 1, 2)
+    write_layers(stores, [k[:5]], [v[:5]], 2 * bs + torch.arange(5, device=DEVICE), 8)
+    assert int(stores[0].block_res[2]) >= 0
+    k, v = data(shape, 1, 3)
+    write_layers(stores, [k], [v], 3 * bs + torch.arange(bs, device=DEVICE), 8, load=(np.array([2]), np.array([5])))
+    check(stores[0], shape, 2, *kv[0], [8])
+    check(stores[0], shape, 3, k, v, [8])
+    # A block that is not completely stored is not kept, and a slot nobody filled holds nothing.
+    write_layers(stores, [k[:5]], [v[:5]], torch.arange(5, device=DEVICE), 8)
+    stores[0].pool.spare.evict(stores[0], np.array([0]), np.array([6]))
+    assert not stores[0].pool.spare.tiers_of(np.array([6, 7, 900])).any()
+    with pytest.raises(RuntimeError):
+        write_layers(stores, [k], [v], bs + torch.arange(bs, device=DEVICE), 8, load=(np.array([0]), np.array([6])))
+
+
 # -- real vLLM ------------------------------------------------------------------------------
 
 
@@ -280,3 +380,30 @@ def test_running_requests_recover_when_others_finish(tmp_path):
     got = {k: kl_to(late(res["stock"]), late(res[k])) for k in ("without", "with")}
     print({k: round(1e3 * v, 2) for k, v in got.items()}, res["with"]["first"]["grown"], {k: r["first"]["bits"] for k, r in res.items()}, res["with"]["first"]["spare"])
     assert res["with"]["first"]["grown"] > 0 and got["with"] < 0.7 * got["without"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mp", ["0", "1"])
+def test_documents_come_back_after_vllm_dropped_them(tmp_path, mp):
+    """So many other requests that no document stays on the GPU. With copies vLLM still counts them as cached, and the answers are
+    as close to stock vLLM's as those of a server that reads the documents anew."""
+    pytest.importorskip("vllm")
+    from test_self_tuning import PRICED, drive, jobs, kl_to
+
+    docs = [p + f for p, f in jobs(8)]
+    first = [[d[:320], d[320:336]] for d in docs]
+    second = [[d[:321], d[321:353]] if i % 2 else [d[:320] + docs[i - 1][400:404] + d[336:380], d[380:412]] for i, d in enumerate(docs)]
+    a = {"mib": 20, "first": first, "second": second, "others": 24, "other_tokens": 420}
+    env = {**PRICED, **live_table(tmp_path), "ECHOKV_MEM_BITS": "3", "VLLM_ENABLE_V1_MULTIPROCESSING": mp}
+    int4 = {"ECHOKV_ENABLE": "1", "ECHOKV_FIXED_BITS": "4", "VLLM_ENABLE_V1_MULTIPROCESSING": mp}
+    res = drive(tmp_path, "again", {
+        "stock": {**a, "mib": 200, "env": {"ECHOKV_ENABLE": "0"}}, "without": {**a, "env": env},
+        "with": {**a, "env": {**env, "ECHOKV_HOST_GIB": "0.1"}}, "int4": {**a, "env": {**int4, "ECHOKV_HOST_GIB": "0.1"}},
+    })
+    got = {k: kl_to(res["stock"]["second"], res[k]["second"]) for k in ("without", "with", "int4")}
+    print({k: round(1e3 * v, 2) for k, v in got.items()}, {k: (r["second"]["cached"], r["second"]["host"], r["second"]["spare"]) for k, r in res.items()})
+    assert not any(res["without"]["second"]["cached"])
+    for k in ("with", "int4"):
+        assert res[k]["second"]["cached"] == [320] * 8 and res[k]["second"]["host"]["tokens_found"] >= 8 * 320
+        assert not any(res[k]["after_reset"])
+    assert got["with"] < 1.5 * max(got["without"], got["int4"])

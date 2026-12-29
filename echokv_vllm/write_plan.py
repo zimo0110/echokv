@@ -103,7 +103,8 @@ class WritePlanner:
                 self._release(self.block_slot[b], [])
             self.sealed.pop(b, None)
 
-    def plan(self, slot_mapping_cpu: torch.Tensor) -> WritePlan:
+    def plan(self, slot_mapping_cpu: torch.Tensor, loaded: np.ndarray | None = None) -> WritePlan:
+        """``loaded``: blocks that get all their content from the host in this step (spare.py), whatever they held."""
         self.step += 1
         bs, g = self.bs, self.g
         sm = slot_mapping_cpu.numpy().astype(np.int64).reshape(-1)
@@ -119,7 +120,7 @@ class WritePlanner:
         res_ops: list[tuple[int, int]] = []  # (block, slot or -1), in order
         grp_ops: list[tuple[int, int]] = []  # (slot, group)
         open_blocks = np.unique(blk[off == 0])
-        for b in open_blocks.tolist():
+        for b in open_blocks.tolist() + ([] if loaded is None else loaded.tolist()):
             s = self.block_slot.get(b)
             if s is not None:
                 self._release(s, res_ops)
@@ -271,8 +272,11 @@ class SharedState:
         full[list(self.planner.block_slot)] = False  # keys still in the residual: not all stored
         return full
 
-    def commit(self, plan: WritePlan) -> None:
+    def commit(self, plan: WritePlan, loaded: np.ndarray | None = None) -> None:
         """Record the step's writes in the host bookkeeping (after every layer prepared)."""
+        if loaded is not None:
+            self.fill_h[loaded] = self.block_size
+            self.last_h[loaded] = 0  # not written by the requests now running (``_growers`` in backend.py asks)
         t = plan.touched_np
         self.fill_h[plan.open_np] = 0  # reused blocks start over
         if t.size:

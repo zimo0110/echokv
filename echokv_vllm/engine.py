@@ -156,6 +156,13 @@ class EchoKVScheduler:
             self.echokv_capacity = Capacity(self, cfg, groups[0].kv_cache_spec)
         elif cfg is not None and cfg.start_bits is not None:
             raise ValueError("ECHOKV_START_BITS does not work with this model or these settings")
+        self.echokv_host = None
+        if cfg is not None and cfg.host_gib and cfg.host_evicted and self.cache_config.enable_prefix_caching and len(groups) == 1:
+            stored = self.kv_cache_config.num_blocks * groups[0].kv_cache_spec.page_size_bytes * len(groups[0].layer_names)
+            from echokv_vllm.host_tier import HostTier
+
+            # More names than the ring can hold blocks for, whatever tiers they have. The workers know which are still there.
+            self.echokv_host = HostTier(self, int((1 + 3 * cfg.host_gib * 2**30 / stored) * self.kv_cache_config.num_blocks))
         self.echokv_check = None
         if check is not None:
             mode = self.vllm_config.model_config.logprobs_mode
@@ -171,11 +178,15 @@ class EchoKVScheduler:
         if cap is not None:
             cap.step()
         out = super().schedule(*args, **kwargs)
-        keep = low = done = ()
+        keep = low = done = evicted = loads = ()
         if check is not None and out.total_num_scheduled_tokens:  # else the workers would not see the message
             keep, low, done = check.scheduled(out.num_scheduled_tokens, lambda r: self.kv_cache_manager.get_block_ids(r)[0])
-        if cap is not None or keep or low or done:
-            out.echokv = capacity.Message(cap.limit if cap is not None else None, list(keep), list(low), list(done))
+        if self.echokv_host is not None and out.total_num_scheduled_tokens:
+            evicted, loads = self.echokv_host.message()
+        if cap is not None or keep or low or done or evicted or loads:
+            out.echokv = capacity.Message(
+                cap.limit if cap is not None else None, list(keep), list(low), list(done), list(evicted), list(loads)
+            )
         return out
 
     def _preempt_request(self, *args, **kwargs):
@@ -209,16 +220,22 @@ class EchoKVScheduler:
 
     def _forget(self, ids: list[int]) -> None:
         """A check's blocks are useless once it is done: reuse them before any that a prefix may still hit."""
-        pool = self.kv_cache_manager.block_pool
+        pool, host = self.kv_cache_manager.block_pool, self.echokv_host
+        if host is not None:
+            host.skip = True
         for i in ids:
             block = pool.blocks[i]
             pool._maybe_evict_cached_block(block)
             if block.ref_cnt == 0:
                 pool.free_block_queue.remove(block)
                 pool.free_block_queue.prepend_n([block])
+        if host is not None:
+            host.skip = False
 
     def reset_prefix_cache(self, *args, **kwargs) -> bool:
         reset = partial(super().reset_prefix_cache, *args, **kwargs)
+        if self.echokv_host is not None:
+            self.echokv_host.clear()  # the weights may be about to change
         return reset() if self.echokv_capacity is None else self.echokv_capacity.all_free(reset)
 
 
@@ -230,6 +247,14 @@ def _attach(engine):
     s = engine.scheduler
     if getattr(s, "echokv_capacity", None) is not None:
         s.echokv_capacity.executor = engine.model_executor
+    host = getattr(s, "echokv_host", None)
+    if host is not None and host.executor is None:
+        # Only now: an engine that finds a connector when it starts expects one in every worker, too.
+        host.executor, s.connector = engine.model_executor, host
+        if s.log_stats:
+            from vllm.v1.metrics.stats import PrefixCacheStats
+
+            s.connector_prefix_cache_stats = PrefixCacheStats()
     if getattr(s, "echokv_check", None) is not None:
         s.echokv_check.hasher = engine.request_block_hasher
     return s
@@ -245,8 +270,8 @@ def _set_bits(engine, bits: float) -> dict:
 
 def _engine_state(engine) -> dict:
     s = _attach(engine)
-    cap, check = getattr(s, "echokv_capacity", None), getattr(s, "echokv_check", None)
-    return {"capacity": cap and cap.state(), "check": check and check.summary()}
+    cap, check, host = (getattr(s, name, None) for name in ("echokv_capacity", "echokv_check", "echokv_host"))
+    return {"capacity": cap and cap.state(), "check": check and check.summary(), "host": host and host.state()}
 
 
 def _enabled() -> bool:

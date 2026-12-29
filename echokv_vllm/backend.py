@@ -461,9 +461,16 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 canary[:k] = last_rows[:k]
                 self._measure = (k, float(last_ctx[:k].mean()))
             pool = self._impls[0].store.pool
-            live, grow = None, []
-            message = None if dummy or self._impls[0].store.only_int4 else capacity.message
+            live, grow, load = None, [], None
+            message = None if dummy else capacity.message
+            if message is not None and message.evicted:  # first of all: the blocks have new owners in this step
+                pool.spare.evict(self._impls[0].store, *np.array(message.evicted, dtype=np.int64).T)
+            if message is not None and message.loads:
+                load = tuple(np.concatenate([np.array(x[i], dtype=np.int64) for x in message.loads]) for i in (0, 1))
+            loads = message.loads if message is not None else []
             if message is not None:
+                message.evicted, message.loads = [], []  # done with: only once
+            if message is not None and not self._impls[0].store.only_int4:
                 if message.limit is not None and message.limit != pool.limit:
                     capacity.set_limit([impl.store for impl in self._impls], message.limit)
                 pool.fix(np.array(message.done, dtype=np.int64), -1)  # before ``place``: they may be opened again now
@@ -476,6 +483,8 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                 if pool.spare is not None:
                     grow = self._growers(cm, qsl, lens, pool, live)
                 pool.place(*opened_blocks(slots_cpu.numpy().astype(np.int64), qsl, lens, bs))
+                for blocks, _, index, count in loads:
+                    pool.place(np.array(blocks), np.array(index), np.full(len(blocks), count))
                 if message is not None:
                     pool.fix(np.array(message.keep, dtype=np.int64), 1)
                     pool.fix(np.array(message.low, dtype=np.int64), -1)
@@ -483,7 +492,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
                     rows = self._live.pick(cm, qsl, lens)
                     if rows is not None:
                         canary, fire = rows, True
-            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live, grow)
+            write, canary_rows, decode = self._plan(slots_cpu, canary, (d_rows, d_idx, d_lens), live, grow, load)
             if d_idx.size:
                 decode_rows, decode_reqs, decode_lens = decode
 
@@ -542,21 +551,24 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             pool.hold(among, live_scores.DELAY + 2)
         return [dict(among=among)] + grow
 
-    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple, live=None, grow=()):
+    def _plan(self, slots_cpu: torch.Tensor, canary: np.ndarray, decode: tuple, live=None, grow=(), load=None):
         """Host side of the step's writes for every layer, then one upload."""
         shared = self.shared
         stores = [impl.store for impl in self._impls]
-        plan = shared.planner.plan(slots_cpu)
-        opened = prepare(stores, plan, np.array([impl.controller.bits for impl in self._impls]), live)
+        loaded = None if load is None else load[0]
+        plan = shared.planner.plan(slots_cpu, loaded)
+        opened = prepare(stores, plan, np.array([impl.controller.bits for impl in self._impls]), live, load)
         for args in grow:
             stores[0].pool.grow(plan.touched_np, **args)
-        shared.commit(plan)
+        shared.commit(plan, loaded)
         tail = [plan.res_map_block, plan.res_map_value, plan.res_group_slot, plan.res_group_value]
         if opened is not None:
             tail += header_rows(stores, opened)
         shrinks = shrink.collect(stores)
         if shrinks is not None:
             tail.append(shrinks.rows)
+        if stores[0].pool.spare is not None:
+            stores[0].pool.spare.end_step()
         fin_count, canary_rows, dec, tok, fin, views = self._staging.stage(
             plan.n_fin, canary, decode,
             (plan.tok_slot, plan.tok_res, plan.tok_sealed, plan.tok_kref), plan.fin, tail,
@@ -567,7 +579,7 @@ class EchoKVMetadataBuilder(AttentionMetadataBuilder[EchoKVMetadata]):
             shrink.apply(shrinks, views[-1].view(-1, 4))
         if opened is not None:
             stores[0].write_headers(views[4], views[5].view(-1, 2))
-        if grow:
+        if grow or load is not None:
             shrink.grow(stores)
         write = WriteMeta(tok=tok, fin=fin, fin_count=fin_count, n_rows=plan.n_rows, n_fin=plan.n_fin)
         return write, canary_rows, dec

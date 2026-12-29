@@ -36,6 +36,9 @@
 #             all with a full cache (TASKS: configs, TASK_ARGS: sizes)                        ~5 min per config
 #   again     a second question about 8K documents that are still cached: quality and time       ~2 min per config
 #             (AGAIN: configs). Not in the default steps
+#   drop      40 documents of 8K, more than the GPU holds, each asked about again: what it is worth to keep dropped
+#             blocks in the CPU's memory (DROP: configs). Not in the default steps                 ~2 min per config
+#   out1k_kept   out1k with prefix caching on, so that every block vLLM drops is copied out for nothing (KEPT: configs)
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k, out32k and
 # latency compare; PRESSURE does the same for pressure; USERS="16" sets the latency step's concurrency levels.
@@ -58,6 +61,8 @@ read -ra CONFIGS <<< "${CONFIGS:-stock echokv-int4}"
 read -ra PRESSURE <<< "${PRESSURE:-stock echokv-int4 echokv-shrink-mem6}"
 read -ra TASKS <<< "${TASKS:-stock echokv-int4 echokv-4bit echokv-3bit}"
 read -ra AGAIN <<< "${AGAIN:-stock echokv-int4 echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
+read -ra DROP <<< "${DROP:-stock stock-offload echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto-spare}"
+read -ra KEPT <<< "${KEPT:-echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
 export ECHOKV_GPU_UTIL=${ECHOKV_GPU_UTIL:-0.7} VLLM_ALLOW_INSECURE_SERIALIZATION=1
@@ -133,10 +138,11 @@ e2e_tests() {  # separate small engines side by side; correctness only, nothing 
   return $ok
 }
 tune_tests() {  # changing the bits while running, and live checks: one small engine at a time in each
-  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks spare_again spare_room) ok=0 i
+  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks spare_again spare_room spare_drop spare_drop_mp) ok=0 i
   local tests=('test_capacity_changes_while_running[path0]' 'test_capacity_changes_while_running[path1]'
     test_bits_change_with_prefix_caching test_check_agrees_with_the_quality_benchmark test_checks_change_nothing_for_clients test_a_check_in_several_chunks
-    test_a_cached_document_is_as_good_as_new_when_it_is_read_again test_running_requests_recover_when_others_finish)
+    test_a_cached_document_is_as_good_as_new_when_it_is_read_again test_running_requests_recover_when_others_finish
+    'test_documents_come_back_after_vllm_dropped_them[0]' 'test_documents_come_back_after_vllm_dropped_them[1]')
   for i in "${!tests[@]}"; do
     local file=test_self_tuning; [[ ${names[$i]} == spare_* ]] && file=test_spare
     ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -s -m slow "tests/echokv_vllm/$file.py::${tests[$i]}" \
@@ -177,10 +183,11 @@ want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$M
 tput() {  # tput <name> <prompts> <in> <out> <configs...>
   local name=$1 n=$2 i=$3 o=$4; shift 4
   run "$name" $PY evaluation/serving/echokv_throughput.py --model "$MODEL" --kv-cache-gib "$KV" \
-    --num-prompts "$n" --input-len "$i" --output-len "$o" --configs "$@" --out "$OUT/$name.json"
+    --num-prompts "$n" --input-len "$i" --output-len "$o" ${EXTRA:-} --configs "$@" --out "$OUT/$name.json"
 }
 want short && tput tput_1k_256 256 1024 256 stock echokv-int4 echokv-live-mem4
 want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
+want out1k_kept && EXTRA=--prefix-caching tput tput_1k_1k_kept 256 1024 1024 "${KEPT[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
 
 want out32k && tput tput_32k_256 32 32768 256 "${CONFIGS[@]}"
@@ -209,6 +216,9 @@ want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$
 
 want again && run again $PY evaluation/serving/echokv_again.py --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${AGAIN[@]}" --out "$OUT/again.json"
+
+want drop && run drop $PY evaluation/serving/echokv_again.py --drop --docs 40 --model "$MODEL" --kv-cache-gib "$KV" \
+  --configs "${DROP[@]}" --out "$OUT/drop.json"
 
 $PY evaluation/serving/echokv_report.py "$OUT" | tee "$OUT/SUMMARY.md"
 if [ ${#FAILED[@]} -gt 0 ]; then

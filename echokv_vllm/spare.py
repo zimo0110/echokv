@@ -10,6 +10,10 @@ The host memory is a ring: every step's copies are written behind those of the l
 transfer, a block that is reused leaves nothing to clean up, and what is lost first is what was given up longest ago. Positions
 count bytes ever written. Nothing here waits for the GPU: copies out and back run in stream order, and the host never looks inside.
 
+**Blocks vLLM drops.** When it needs a cached block for something else, that block's content moves to a *slot*: a name the
+scheduler gives it (host_tier.py). To the bookkeeping, slots are more columns after the blocks. ``evict`` fills one, from the copies the
+block already has and a transfer for the rest; a request that needs the content again gets it in new blocks (``ChunkPool.open``).
+
 The bookkeeping depends on the batches alone, so tensor-parallel ranks stay alike.
 """
 
@@ -34,8 +38,9 @@ class SpareCopies:
             raise ValueError(f"spare copies need at least {32 * self.entry(8)} bytes, got {size}")
         self.size, self.head = size, 0
         self.piece = min(PIECE, size // 8)
-        self.tier = np.zeros((layers, num_blocks), dtype=np.uint8)  # of each block's copy (0: none)
+        self.tier = np.zeros((layers, num_blocks), dtype=np.uint8)  # of each block's copy (0: none), then of each slot's
         self.at = np.zeros((layers, num_blocks), dtype=np.int64)
+        self._base: int | None = None  # ``head`` at the start of the step, once ``evict`` has begun to write in it
         self.buf = None  # device None: bookkeeping only (simulations)
         if device is not None:
             self.buf = torch.empty(size, dtype=torch.uint8, pin_memory=torch.device(device).type == "cuda")
@@ -48,30 +53,74 @@ class SpareCopies:
 
     def state(self) -> dict:
         now = self.available()
+        slots = self._alive(self.tier[:, self.n :], self.at[:, self.n :]).all(0)
         return {"bytes": self.size, "written": self.bytes_out, "read": self.bytes_in, "saved": self.saved, "restored": self.restored,
-                "skipped": self.skipped, "available": int((now > 0).sum())}
+                "skipped": self.skipped, "available": int((now > 0).sum()), "slots": int(slots.sum())}
 
     # -- bookkeeping -------------------------------------------------------
 
-    def _within(self, part: float) -> np.ndarray:
-        """Blocks whose copy is among the newest ``part`` of the ring."""
-        return (self.tier > 0) & (self.at >= self.head - part * self.size)
+    def _alive(self, tier: np.ndarray, at: np.ndarray, part: float = 0.75) -> np.ndarray:
+        """Which of these copies were among the newest ``part`` of the ring when the step began?"""
+        return (tier > 0) & (at >= self._start() - part * self.size)
+
+    def _start(self) -> int:
+        return self.head if self._base is None else self._base
+
+    def end_step(self) -> None:
+        self._base = None
 
     def available(self) -> np.ndarray:
         """Tier ``[layers, blocks]`` each block could go back to now. This step's own copies may overwrite the oldest
         quarter of the ring first (``plan_saves``), so that does not count."""
-        return np.where(self._within(0.75), self.tier, 0)
+        tier, at = self.tier[:, : self.n], self.at[:, : self.n]  # of the blocks only: there can be many more slots
+        return np.where(self._alive(tier, at), tier, 0)
 
     def forget(self, blocks) -> None:
         self.tier[:, blocks] = 0
 
+    def tiers_of(self, slots: np.ndarray) -> np.ndarray:
+        """Tier ``[layers, slots]`` that each slot's content could be loaded at in the coming step (0: gone)."""
+        cols = self.n + np.asarray(slots, dtype=np.int64)
+        known = cols < self.tier.shape[1]
+        cols = np.where(known, cols, 0)
+        tier, at = self.tier[:, cols], self.at[:, cols]
+        return np.where(known & self._alive(tier, at), tier, 0)
+
+    def adopt(self, blocks: np.ndarray, slots: np.ndarray) -> None:
+        """``blocks`` hold the content of ``slots`` from now on: they share its copies."""
+        cols = self.n + np.asarray(slots, dtype=np.int64)
+        self.tier[:, blocks], self.at[:, blocks] = self.tier[:, cols], self.at[:, cols]
+
+    def evict(self, lead, blocks: np.ndarray, slots: np.ndarray, again: np.ndarray | None = None) -> None:
+        """vLLM gives ``blocks`` away: keep what they hold in ``slots``, at the best precision there is. Call at the start of a step,
+        before anything changes the blocks. Counts towards what the step's copies may use of the ring, until ``end_step``.
+        ``again[i]``: slot i was for the same content before. A copy it still has stays unless there is a better one: this very step
+        may be about to load it."""
+        self._base = self._start()
+        cols = self.n + np.asarray(slots, dtype=np.int64)
+        if cols.max(initial=0) >= self.tier.shape[1]:
+            more = 2 * int(cols.max()) - self.tier.shape[1]
+            self.tier = np.pad(self.tier, ((0, 0), (0, more)))
+            self.at = np.pad(self.at, ((0, 0), (0, more)))
+        self.tier[:, cols if again is None else cols[~np.asarray(again, dtype=bool)]] = 0
+        ok = lead.shared.full_blocks()[blocks]
+        blocks, cols = np.asarray(blocks, dtype=np.int64)[ok], cols[ok]
+        (tier, at), (tier0, at0) = ((self.tier[:, x], self.at[:, x]) for x in (blocks, cols))
+        take = self._alive(tier, at) & (~self._alive(tier0, at0) | (tier > tier0) | ((tier == tier0) & (at > at0)))
+        self.tier[:, cols], self.at[:, cols] = np.where(take, tier, tier0), np.where(take, at, at0)
+        layers = self.tier.shape[0]
+        ls, bs = np.repeat(np.arange(layers), blocks.size), np.tile(blocks, layers)
+        self.save(lead, ls, bs, self.plan_saves(ls, np.tile(cols, layers), lead.pool.on_device[ls, bs]))
+
     def plan_saves(self, ls: np.ndarray, bs: np.ndarray, old: np.ndarray) -> list[tuple[int, np.ndarray, int]]:
         """Decide which of the blocks about to shrink from tier ``old`` are copied, and where to. Returns transfers
-        ``(tier, their indices, position)``."""
-        have, fresh, there = self.tier[ls, bs], self._within(0.5)[ls, bs], self._within(0.75)[ls, bs]
+        ``(tier, their indices, position)``. A slot is given as the column it has."""
+        have, at = self.tier[ls, bs], self.at[ls, bs]
+        fresh, there = self._alive(have, at, 0.5), self._alive(have, at)
         need = ~(((have == old) & fresh) | ((have > old) & there))
-        out, stop = [], self.head + self.size // 4  # beyond it lie copies that ``grow`` may just have promised
-        for bits in (8, 4):
+        # Beyond ``stop`` lie copies that ``grow`` or the scheduler may just have been promised.
+        out, stop = [], self._start() + self.size // 4
+        for bits in (8, 4, 2):  # INT2: evicted blocks only
             size = self.entry(bits)
             todo = np.flatnonzero(need & (old == bits))
             while todo.size:

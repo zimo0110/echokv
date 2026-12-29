@@ -180,6 +180,7 @@ class ChunkPool:
         self.squeezed = np.zeros(self.layers, dtype=np.int64)  # stored blocks lowered to INT4
         self.demoted = np.zeros(self.layers, dtype=np.int64)  # ... and to INT2
         self.grown = np.zeros(self.layers, dtype=np.int64)  # ... and raised again
+        self.loaded = 0  # blocks (of all layers) whose content came back from the host
 
     def tokens_written(self, layer: int) -> dict[int, int]:
         pending = np.bincount(self.tag[layer], weights=self.shared.cum_h - self._mark[layer], minlength=9)
@@ -315,7 +316,7 @@ class ChunkPool:
         self.free += ids.size
 
     def open(self, blocks: np.ndarray, want: np.ndarray | int, protect: np.ndarray | None = None,
-             live=None) -> np.ndarray:
+             live=None, load: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
         """(Re)open ``blocks`` (unique ids) in every layer; returns their page headers ``[layers, n, 16]``.
 
         ``want``: tier per layer (or one for all); ignored when ``priced``. Stored blocks shrink, or
@@ -323,6 +324,9 @@ class ChunkPool:
         shrink. ``live`` returns the arguments of ``refresh``; it is called only when needed.
         The shrinks queued here must run on the device before the headers are written: the
         new blocks may own the chunks they free.
+
+        ``load``: (some of the blocks, spare.py's slots) whose content comes from the host. They open at most at the tier it has
+        there. The data follows with ``take_grown``.
         """
         blocks = np.asarray(blocks, dtype=np.int64)
         L, n = self.layers, blocks.size
@@ -337,6 +341,12 @@ class ChunkPool:
             want = np.where(P84[level] >= self.price, 8, np.where(P42[self._last_levels(level, blocks)] >= self.price, 4, 2))
         else:
             want = np.broadcast_to(np.reshape(want, (-1, 1)), (L, n))
+        if load is not None:
+            most = np.full((L, n), 8)
+            most[:, np.searchsorted(blocks, load[0])] = there = self.spare.tiers_of(load[1])
+            if not there.all():
+                raise RuntimeError("EchoKV: blocks promised to a request are no longer in the host's memory")
+            want = np.minimum(want, most)
         tiers = want.astype(np.uint8)
         short = int(NEXTRA[tiers].sum()) - self.free
         if short > 0:
@@ -359,6 +369,12 @@ class ChunkPool:
         self.tag[:, blocks] = self.on_device[:, blocks] = tiers
         np.add.at(self.opened, (ls, tiers.reshape(-1)), 1)
         self.downgraded += (tiers < want).sum(1)
+        if load is not None:
+            self.spare.adopt(*load)
+            ls, bs = np.repeat(np.arange(L), load[0].size), np.tile(load[0], L)
+            ops = [ls, bs, self.tag[ls, bs], self.spare.tier[ls, bs], self.spare.at[ls, bs]]
+            self._grown.append((np.stack(ops, 1).astype(np.int64), self.table[ls, bs]))
+            self.loaded += load[0].size
         headers = np.zeros((L, n, 16), dtype=np.uint8)
         headers[:, :, 0] = tiers
         headers[:, :, 4:] = table.view(np.uint8).reshape(L, n, 12)

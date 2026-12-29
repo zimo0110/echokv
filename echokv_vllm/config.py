@@ -37,7 +37,9 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
                             ``control.set_bits`` changes it while the server runs (capacity.py)
     ECHOKV_HOST_GIB         CPU memory (GiB, per GPU) for spare copies of blocks that give up precision, so that they get it back when a
                             request reads them again or memory frees up (spare.py). Needs ECHOKV_SCORES. About 1.5x the KV
-                            cache holds a copy of everything. Default 0: precision given up is gone
+                            cache holds a copy of everything. Default 0: precision given up is gone. With prefix caching the
+                            blocks vLLM drops go there too, and come back when a prompt needs them (host_tier.py);
+                            ECHOKV_HOST_EVICTED=0 turns that part off
 
 Quality checks on live traffic (check.py). They also work on stock vLLM, with ECHOKV_ENABLE=0:
 
@@ -79,6 +81,7 @@ class EchoKVConfig:
     live_interval: int = 0
     start_bits: float | None = None  # None: mem_bits
     host_gib: float = 0
+    host_evicted: bool = True
 
 
 @dataclass(frozen=True)
@@ -149,11 +152,12 @@ def load_config() -> EchoKVConfig:
         live_interval=_get("ECHOKV_LIVE_INTERVAL", 0, int),
         start_bits=_get("ECHOKV_START_BITS", None, float),
         host_gib=_get("ECHOKV_HOST_GIB", 0, float),
+        host_evicted=_get("ECHOKV_HOST_EVICTED", "1", str) == "1",
     )
     if cfg.live and not cfg.priced:
         raise ValueError("ECHOKV_LIVE=1 needs ECHOKV_SCORES, a calibrated score table")
-    if cfg.host_gib < 0 or (cfg.host_gib and not cfg.priced):
-        raise ValueError("ECHOKV_HOST_GIB must not be negative, and needs ECHOKV_SCORES")
+    if cfg.host_gib < 0 or (cfg.host_gib and not cfg.priced and fixed is None):
+        raise ValueError("ECHOKV_HOST_GIB must not be negative, and needs ECHOKV_SCORES or ECHOKV_FIXED_BITS")
     if params.tau_scaling not in ("none", "sqrt"):
         raise ValueError("ECHOKV_TAU_SCALING must be none or sqrt")
     if not 2 <= cfg.mem_bits <= 8:

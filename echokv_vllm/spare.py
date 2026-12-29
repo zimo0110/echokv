@@ -4,7 +4,7 @@ Shrinking alone is one-way. That is wrong whenever the work changes: a cached do
 it, or gives up what its *first* question did not need, and then a second question comes; or the server gets room (requests
 finished, ``control.set_bits``) and the running requests stay as damaged as before. With ``ECHOKV_HOST_GIB`` set, the data a shrink
 is about to destroy (scaling data and codes, as stored) is first copied to the host, and ``ChunkPool.grow`` lets a block return
-to it, bit for bit, when that is worth more than what other blocks have.
+to it, bit for bit, when that is worth more than what other blocks have. Of an INT8 block the host gets what INT4 would have kept.
 
 The host memory is a ring: every step's copies are written behind those of the last one, over the oldest. So a step needs one
 transfer, a block that is reused leaves nothing to clean up, and what is lost first is what was given up longest ago. Positions
@@ -26,6 +26,9 @@ from echokv_vllm._util import to_device
 from echokv_vllm.quant import dequantize, dequantize_with, pack, quantize, quantize_with, stats_along, unpack
 
 PIECE = 32 * 2**20  # bytes moved per transfer: they pass through a buffer outside vLLM's memory
+# Copies are kept at most at this tier. INT8 copies take twice the room, and pushed older documents out of the ring (H100: 36% of
+# the dropped tokens found again, INT4 88%). Second answers: no worse on Mistral-7B (replay), worse on a 0.5B model (RESULTS.md).
+BEST = 4
 
 
 class SpareCopies:
@@ -34,8 +37,8 @@ class SpareCopies:
         self.layout, self.n = layout, num_blocks
         self.stats = o["data"] - o["v_stats"]
         size = size // 64 * 64
-        if size < 32 * self.entry(8):
-            raise ValueError(f"spare copies need at least {32 * self.entry(8)} bytes, got {size}")
+        if size < 32 * self.entry(BEST):
+            raise ValueError(f"spare copies need at least {32 * self.entry(BEST)} bytes, got {size}")
         self.size, self.head = size, 0
         self.piece = min(PIECE, size // 8)
         self.tier = np.zeros((layers, num_blocks), dtype=np.uint8)  # of each block's copy (0: none), then of each slot's
@@ -110,18 +113,21 @@ class SpareCopies:
         self.tier[:, cols], self.at[:, cols] = np.where(take, tier, tier0), np.where(take, at, at0)
         layers = self.tier.shape[0]
         ls, bs = np.repeat(np.arange(layers), blocks.size), np.tile(blocks, layers)
-        self.save(lead, ls, bs, self.plan_saves(ls, np.tile(cols, layers), lead.pool.on_device[ls, bs]))
+        self.save(lead, ls, bs, self.plan_saves(ls, np.tile(cols, layers), lead.pool.on_device[ls, bs], 0))
 
-    def plan_saves(self, ls: np.ndarray, bs: np.ndarray, old: np.ndarray) -> list[tuple[int, np.ndarray, int]]:
-        """Decide which of the blocks about to shrink from tier ``old`` are copied, and where to. Returns transfers
-        ``(tier, their indices, position)``. A slot is given as the column it has."""
+    def plan_saves(self, ls: np.ndarray, bs: np.ndarray, old: np.ndarray, new: np.ndarray | int) -> list[tuple[int, np.ndarray, int]]:
+        """Decide which of the blocks about to go from tier ``old`` to ``new`` (0: away) are copied, and where to. Returns
+        transfers ``(tier on the device, their indices, position)``; the copy's tier is that or ``BEST``. A slot is given as the
+        column it has."""
         have, at = self.tier[ls, bs], self.at[ls, bs]
         fresh, there = self._alive(have, at, 0.5), self._alive(have, at)
-        need = ~(((have == old) & fresh) | ((have > old) & there))
+        keep = np.minimum(old, BEST)
+        need = (keep > new) & ~(((have == keep) & fresh) | ((have > keep) & there))
         # Beyond ``stop`` lie copies that ``grow`` or the scheduler may just have been promised.
         out, stop = [], self._start() + self.size // 4
         for bits in (8, 4, 2):  # INT2: evicted blocks only
-            size = self.entry(bits)
+            keep = min(bits, BEST)
+            size = self.entry(keep)
             todo = np.flatnonzero(need & (old == bits))
             while todo.size:
                 left = self.size - self.head % self.size
@@ -134,7 +140,7 @@ class SpareCopies:
                     break
                 part, todo = todo[:count], todo[count:]
                 n = count * size
-                self.tier[ls[part], bs[part]] = bits
+                self.tier[ls[part], bs[part]] = keep
                 self.at[ls[part], bs[part]] = self.head + np.arange(part.size) * size
                 out.append((bits, part, self.head))
                 self.head += n
@@ -167,8 +173,10 @@ class SpareCopies:
         for (bits, i, pos), r in zip(plan, rows.split([i.size for _, i, _ in plan])):
             ids = table[r, 1 : bits // 2].long() + lead.pool.before
             data = torch.cat([pages[r], chunks[ids.reshape(-1)].view(i.size, -1)], 1)
+            if bits > BEST:
+                data = torch.cat([requantize(self.layout, x, bits, BEST) for x in data.split(64)])
             at = pos % self.size
-            self.buf[at : at + i.size * self.entry(bits)].view(torch.int64).view(i.size, -1).copy_(data, non_blocking=True)
+            self.buf[at : at + i.size * self.entry(min(bits, BEST))].view(torch.int64).view(i.size, -1).copy_(data, non_blocking=True)
 
     def restore(self, lead, ops: np.ndarray, tables: np.ndarray) -> None:
         """Write blocks back. ``ops [n, 5]``: layer, block, new tier, tier of the copy, its position; ``tables [n, 3]``: the

@@ -44,6 +44,9 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261228_011626/` | 1x H100 80GB HBM3 | Mistral-7B v0.3: setup check out8k tasks; 3.5 and 3 bits live with the lost-fact fix, commit `e56d5cb` | all passed, 201 unit and 10 real-vLLM tests; lookup 41 right again; cost $1.73 |
 | `20261228_011708/` | 1x H100 80GB HBM3 | Qwen3-8B: setup tasks, the same code | all ran; needle 12 right again at 3 bits; cost $1.08 |
 | `20261228_105602/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup check out1k tasks (live checks, changing the bits), commit `86d3ada` | **stopped after the tests, no benchmarks**: 215 unit, 10 real-vLLM and 5 of 6 `tune_*` tests passed; `tune_check_hidden` failed (one answer of 12 differs by one token); cost about $0.40 |
+| `20261228_172223/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup check ...; spare copies, commit `965f548` | **stopped after the tests, no benchmarks**: 260 unit, 10 real-vLLM and 7 of 8 `tune_*` tests passed; the client test again (a log-probability moved by 0.27); cost $0.78 |
+| `20261228_183105/` | 1x H100 80GB HBM3 | the same with the CPU-memory tier, commit `64b9a3b` | **stopped after the tests, no benchmarks**: 279 unit, 10 real-vLLM and 9 of 10 `tune_*` tests passed; the client test's last line was too strict; cost about $0.63 |
+| `20261228_184018/` | 1x H100 80GB HBM3 | setup drop out1k_kept again, commit `73c0c43`; copies still up to INT8 | all ran; INT4 + CPU memory beat 3.5 bits live on dropped documents; cost about $1.42 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

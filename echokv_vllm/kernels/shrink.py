@@ -58,7 +58,7 @@ def collect(stores) -> ShrinkBatch | None:
     pool, saves = stores[0].pool, []
     if pool.spare is not None:
         at = np.arange(len(ops)) if pool.reuse else np.flatnonzero(~pool.idle(ops[:, 1]))  # nobody will read those again
-        saves = [(bits, at[i], pos) for bits, i, pos in pool.spare.plan_saves(*ops[at, :3].T)]
+        saves = [(bits, at[i], pos) for bits, i, pos in pool.spare.plan_saves(*ops[at].T)]
     return ShrinkBatch(stores, ops[:, 0], np.concatenate([starts[ops[:, 0]][:, None], ops[:, 1:]], 1), saves)
 
 

@@ -48,7 +48,55 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
-## When the work changes: precision can come back (2026-12-28, laptop, not yet on a GPU)
+## Against INT4 with the same CPU memory (2026-12-28, one H100, Llama-3.1-8B)
+
+The simple rival: everything at INT4, plus a CPU-memory tier for what the GPU drops. 8 GiB of KV on the GPU, 12 GiB of CPU memory, one run per number, `20261228_184018/`, commit `73c0c43`.
+**INT4 won the test about documents the GPU has dropped.** EchoKV won on speed under load and on closeness to the original. No configuration gave a wrong answer.
+
+**40 documents of 8K tokens, more than the GPU holds;** then a second question about each, in random order, 8 at a time:
+
+| | second questions, all 40 | tokens not read again | KL x 1000 |
+|---|---:|---:|---:|
+| stock | 9.1 s | 0% | 0 |
+| stock + vLLM's own CPU offload | 8.9 s | 5% | 0.00 |
+| INT4 | 7.5 s | 23% | 0.10 |
+| **INT4 + CPU memory** | **2.9 s** | **88%** | 0.20 |
+| 3.5 bits live + CPU memory | 7.2 s | 36% | 0.11 |
+
+- **Why 3.5 bits lost:** it stored INT8 copies of blocks on their way down, 29.1 GB in all against INT4's 17.8 GB, so older documents were pushed out: 31 lookups met a missing block, INT4's 4.
+- **Fixed since, not yet measured on a GPU:** copies are kept at INT4 at most (`spare.BEST`). The same test in small (laptop, Qwen2.5-0.5B, 20 documents of 512 tokens):
+
+  | CPU memory, relative to the GPU's | INT4 | 3.5 live, INT8 copies | **3.5 live, INT4 copies** |
+  |---|---:|---:|---:|
+  | 1.5x | 70% | 46% | 54% |
+  | 2x | 83% | - | 76%, no block missing |
+
+  EchoKV still needs somewhat more CPU memory for the same documents, because blocks at INT2 on the GPU also have a copy on the host.
+- **What the smaller copies cost in accuracy is open.** Nothing in the Mistral-7B replay below: KL x 1000 of second answers 0.17 at 3.5 bits (0.23 with INT8 copies) and 0.16 at 3 (0.26), INT4 0.54.
+  But on Qwen2.5-0.5B in real vLLM (3 bits, made-up score table) the lead over INT4 is gone: 5.9 (3.9 with INT8 copies), INT4 6.2; dropped documents 5.9 (3.7), INT4 6.0. The 8B model on a GPU has to decide.
+
+**A second question about 12 documents that are still on the GPU,** after other requests took their precision:
+
+| | KL x 1000, mean / worst | time, 4-token answer |
+|---|---:|---:|
+| INT4 | 0.36 / 2.9 | 63 ms |
+| 3.5 bits live + CPU memory (INT8 copies) | **0.08 / 0.7** | 96-110 ms (the first 145) |
+| stock, which reads the document again | 0 | 235 ms |
+
+Bringing precision back costs about 40 ms once per question. Time per token is the same.
+
+**Speed under load,** 256 requests, 1K in / 1K out, prefix caching on:
+
+| | INT4 | INT4 + CPU memory | 3.5 live | 3.5 live + CPU memory |
+|---|---:|---:|---:|---:|
+| output tokens per second | 5,336 | 5,607 | 6,003 | **6,033** |
+
+Keeping copies costs nothing measurable. 3.5 bits is 8-13% faster than INT4. The two INT4 runs should be equal and differ by 5%, so that is the noise.
+
+**What it means.** INT4 + CPU memory brings most of the gain (3.2x the tokens of stock, 3x faster second questions) and needs no calibration. 3.5 bits live adds 11% room, about 10% speed under
+load and 2-4x less drift, and in these tests no more right answers.
+
+## When the work changes: precision can come back (2026-12-28, laptop)
 
 **The problem.** A block that gave up precision never got it back. While a document is cached and nobody reads it, the running requests take its memory; then a second
 question comes and reads what is left. Plain INT4 does not have this problem, so with prefix caching EchoKV was **worse** than INT4.
@@ -63,6 +111,8 @@ the full-precision model on the answer:
 | share of the document at INT2 (3.5 / 3 bits) | 0 | 4% / 10% | 58% / 77% | 1% / 2% |
 | wrong answers of 10 (3.5 / 3 bits) | 1 | 1 / 1 | 1 / 3 | 1 / 1 |
 
+(All with INT8 copies. Since then copies are INT4 at most: 0.17 and 0.16 in the last column; the small model's numbers are in the section above.)
+
 **The fix** (`ECHOKV_HOST_GIB=12`, `echokv_vllm/spare.py`): what a shrink would destroy is copied to the CPU's memory first, and a block goes back to it, bit for bit, when a request
 reads it again or memory frees up. In real vLLM (CPU, Qwen2.5-0.5B, 3 bits; tests in `test_spare.py`), KL x 1000 to stock:
 
@@ -75,7 +125,8 @@ reads it again or memory frees up. In real vLLM (CPU, Qwen2.5-0.5B, 3 bits; test
   several hundred.
 - **Host memory:** copies of everything take about 1.5x the KV cache. It is a ring: with less, the oldest are lost first.
 - **Not covered:** blocks that *open* at INT2 never had a better version. That was 0% in the 8B replay, but happens if prompts arrive that fill most of the cache in one step.
-- One model, 10 documents, replayed; the serving side ran on a 0.5B model only. **No GPU run yet**: speed with copies is unknown.
+- One model, 10 documents, replayed; the serving side ran on a 0.5B model only. On a GPU: the section above.
+- On an H100 (Qwen2.5-0.5B, `20261228_172223/`), KL x 1000: second question 72.8 without copies, 4.2 with, INT4 6.1; running requests 239 without, 45.8 with.
 
 Raw: `results/spare_copies/20261228_laptop/`; replay: `results/live_score_sim/facts/followup.py`.
 

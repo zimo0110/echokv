@@ -36,9 +36,9 @@ spawned ones, so the backend can read them wherever vLLM constructs it.
     ECHOKV_START_BITS       the average bits/element to start with, from ECHOKV_MEM_BITS to 8 (default: the same).
                             ``control.set_bits`` changes it while the server runs (capacity.py)
     ECHOKV_HOST_GIB         CPU memory (GiB, per GPU) for spare copies of blocks that give up precision, so that they get it back when a
-                            request reads them again or memory frees up (spare.py). Needs ECHOKV_SCORES. About 1.5x the KV
-                            cache holds a copy of everything. Default 0: precision given up is gone. With prefix caching the
-                            blocks vLLM drops go there too, and come back when a prompt needs them (host_tier.py);
+                            request reads them again or memory frees up (spare.py). Needs ECHOKV_SCORES or
+                            ECHOKV_FIXED_BITS. Copies are INT4 at most. Default 0: precision given up is gone. With prefix
+                            caching the blocks vLLM drops go there too, and come back when a prompt needs them (host_tier.py);
                             ECHOKV_HOST_EVICTED=0 turns that part off
 
 Quality checks on live traffic (check.py). They also work on stock vLLM, with ECHOKV_ENABLE=0:

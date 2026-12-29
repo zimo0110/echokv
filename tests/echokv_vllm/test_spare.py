@@ -37,10 +37,10 @@ def in_use(pool, blocks, count=None):
 NONE = np.zeros(0, dtype=np.int64)
 
 
-@pytest.mark.parametrize("path,back", [((8, 4), 8), ((8, 2), 8), ((4, 2), 4), ((8, 4, 2), 8), ((8, 2), 4), ((8, 4, 2), 4)])
+@pytest.mark.parametrize("path", [(4, 2), (8, 2), (8, 4, 2)])
 @pytest.mark.parametrize("shape", SHAPES)
-def test_a_block_gets_back_what_it_gave_up(shape, path, back):
-    """Bit for bit. Back to INT4 from an INT8 copy: what shrinking to INT4 would have left. Nothing else changes."""
+def test_a_block_gets_back_what_it_gave_up(shape, path):
+    """Bit for bit; of an INT8 block, what shrinking it to INT4 would have left. Nothing else changes."""
     stores = make(shape, 8, 6, layers=2)
     pool, kv = stores[0].pool, {}
     for b in (4, 1, 5, 0, 3, 2):  # chunks end up in other blocks' pages
@@ -51,8 +51,6 @@ def test_a_block_gets_back_what_it_gave_up(shape, path, back):
         shrink.flush(stores)
     before = stores[0]._bytes.clone()
     in_use(pool, range(6))
-    if back == 4:  # INT8 is not worth it: only the first step up is paid for
-        pool.free = min(pool.free, 3 + pool.slack)
     assert pool.grow(NONE) == 3
     assert torch.equal(stores[0]._bytes, before)  # decided, not moved yet
     shrink.grow(stores)
@@ -60,7 +58,7 @@ def test_a_block_gets_back_what_it_gave_up(shape, path, back):
     for i, st in enumerate(stores):
         assert st.tiers_in_sync()
         for b in range(6):
-            want = [path[0]] if (i, b) not in changed or back == path[0] else [8, 4]
+            want = [path[0]] if (i, b) not in changed or path[0] == 4 else [8, 4]
             check(st, shape, b, *kv[b][i], want)
     assert pool.spare.restored == 3 and int(pool.grown.sum()) == 3
 
@@ -90,7 +88,7 @@ def test_random_traffic_keeps_every_block_right(seed):
     """Requests come, shrink, are reused, read again; pages are lent and returned; the ring is far too small for everything.
     Every block always holds the round trip of its data through exactly the tiers it has been through."""
     shape, n, L, rng = SHAPES[0], 24, 2, np.random.default_rng(seed)
-    stores = make(shape, 3.5, n, layers=L, host=32 * 18432, priced=True)
+    stores = make(shape, 2.75, n, layers=L, host=32 * 10240, priced=True)
     pool, truth, moved = stores[0].pool, {}, 0
     order = list(range(n))
 
@@ -106,7 +104,7 @@ def test_random_traffic_keeps_every_block_right(seed):
             if not path or now < path[-1]:
                 path.append(now)
 
-    for t in range(60):
+    for t in range(200):
         limit = pool.limit
         if t % 15 == 14:
             set_limit(stores, int(rng.integers(n // 2, n + 1)))
@@ -198,7 +196,7 @@ def test_copies_die_with_the_block_and_the_ring_runs_over():
     assert sp.available()[0, low[0]] == 0
     at = sp.at.copy()
     n = sp.size // sp.entry(8)
-    sp.plan_saves(np.zeros(n, dtype=np.int64), np.arange(n) % 2, np.full(n, 8))  # at most a quarter of the ring in one step
+    sp.plan_saves(np.zeros(n, dtype=np.int64), np.arange(n) % 2, np.full(n, 8), 2)  # at most a quarter of the ring in one step
     assert sp.skipped > 0 and sp.head - at.max() < sp.size // 2
 
 
@@ -210,10 +208,25 @@ def test_a_step_never_overwrites_what_growing_may_have_promised():
         at, start = sp.at[0].copy(), sp.head
         old = rng.choice([4, 8], bs.size)
         sp.tier[0, bs[::2]] = 0
-        ends = [(pos % sp.size, pos % sp.size + i.size * sp.entry(b)) for b, i, pos in sp.plan_saves(np.zeros_like(bs), bs, old)]
+        ends = [(pos % sp.size, pos % sp.size + i.size * sp.entry(4)) for _, i, pos in sp.plan_saves(np.zeros_like(bs), bs, old, 2)]
         assert sp.head - start <= sp.size // 4 + sp.entry(8) and all(b <= sp.size for _, b in ends)
         assert (at[promised] + sp.entry(8) <= sp.head).all() and (at[promised] >= sp.head - sp.size).all()
     assert sp.head > 5 * sp.size
+
+
+def test_the_host_holds_no_more_than_int4():
+    """A block passes 8, 4 and 2 bits and is then dropped by vLLM: one copy, at INT4. (INT8 ones pushed older documents out.)"""
+    stores = make(SHAPES[0], 8, 4)
+    st, pool = stores[0], stores[0].pool
+    sp = pool.spare
+    write(stores, SHAPES[0], 0, [data(SHAPES[0], 1, 0)], 8)
+    for tier, copies in (4, 0), (2, 1):
+        pool.shrink(0, [0], tier)
+        shrink.flush(stores)
+        assert sp.saved == copies
+    sp.evict(st, np.array([0]), np.array([0]))
+    sp.end_step()
+    assert sp.saved == 1 and sp.bytes_out == sp.entry(4) and sp.tiers_of([0]).tolist() == [[4]]
 
 
 def test_setting(monkeypatch):
@@ -314,7 +327,7 @@ def test_loading_a_block_that_a_finished_request_left_half_written():
     assert int(stores[0].block_res[2]) >= 0
     k, v = data(shape, 1, 3)
     write_layers(stores, [k], [v], 3 * bs + torch.arange(bs, device=DEVICE), 8, load=(np.array([2]), np.array([5])))
-    check(stores[0], shape, 2, *kv[0], [8])
+    check(stores[0], shape, 2, *kv[0], [8, 4])
     check(stores[0], shape, 3, k, v, [8])
     # A block that is not completely stored is not kept, and a slot nobody filled holds nothing.
     write_layers(stores, [k[:5]], [v[:5]], torch.arange(5, device=DEVICE), 8)

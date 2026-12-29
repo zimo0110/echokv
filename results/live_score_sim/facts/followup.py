@@ -21,7 +21,7 @@ def serve(table, bits, N, E, job, fillers, wait, most=99, seed=0, host=0, heads=
     if host: pool.spare = SpareCopies(TieredLayout(*heads, 64, bits), L, N, int(host * 2**30))
     def moved():
         ops = pool.take_shrinks()
-        if host and len(ops): pool.spare.plan_saves(*ops[:, :3].T)
+        if host and len(ops): pool.spare.plan_saves(*ops.T)
         return pool.take_grown()
     free, run, t, ended, out, mine, back = list(range(N)), [], 0, 0, [], None, None
     while len(out) < (4 if host else 2):

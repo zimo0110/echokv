@@ -1,0 +1,13 @@
+KL x 1000               INT4      when finished             second        with copies
+lookup   5       4.518  WRONG       1.128  WRONG     150.536  WRONG       1.070  WRONG
+needle  12       0.009  right       0.003  right       0.006  right       0.002  right
+lookup  17       0.052  right       0.006  right       0.075  right       0.013  right
+needle  28       0.003  right       0.005  right       0.025  right       0.003  right
+lookup  41       0.031  right       0.021  right       0.190  right       0.034  right
+lookup  43       0.206  right       0.012  right       2.431  right       0.013  right
+needle  44       0.003  right       0.001  right       0.006  right       0.001  right
+lookup  75       0.088  right       0.054  right       1.012  right       0.029  right
+lookup  83       0.315  right       0.143  right      37.097  WRONG       0.213  right
+lookup  93       0.152  right       7.947  right     767.311  WRONG       0.193  right
+mean            0.538              0.932             95.869              0.157        
+at INT2            0%                10%                77%                 1%       

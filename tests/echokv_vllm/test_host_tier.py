@@ -19,14 +19,14 @@ MODEL = "Qwen/Qwen2.5-0.5B-Instruct"  # only its config is read
 
 class Worker:
     def __init__(self, n, bits, fixed, host, seed, layers=2):
-        from echokv_vllm.spare import SpareCopies
+        from echokv_vllm.spare import BEST, SpareCopies
         from echokv_vllm.tiered_cache import TieredLayout, new_stores
 
         layout = TieredLayout(num_kv_heads=1, head_size=32, block_size=BS, mem_bits=bits, k_group=16, v_group=32)
         self.stores = new_stores(layout, n, layers, residual_slots=64, priced=not fixed, only_int4=bool(fixed))
         self.pool, self.layers, self.fixed = self.stores[0].pool, layers, fixed
         spare = self.pool.spare = SpareCopies(layout, layers, n, host, None)
-        spare.save, spare.restore = self.save, self.restore
+        spare.save, spare.restore, self.best = self.save, self.restore, BEST
         self.holds = np.full((layers, n, BS), -1, dtype=np.int64)  # what each position holds
         self.ring = np.full(spare.size // 8, -1, dtype=np.int64)  # which copy each word belongs to
         self.copies, self.names = [], {}
@@ -36,7 +36,7 @@ class Worker:
     def save(self, lead, ls, bs, plan):
         spare = self.pool.spare
         for bits, i, pos in plan:
-            words = spare.entry(bits) // 8
+            words = spare.entry(min(bits, self.best)) // 8
             for k, j in enumerate(i.tolist()):
                 a = pos % spare.size // 8 + k * words
                 assert a + words <= self.ring.size

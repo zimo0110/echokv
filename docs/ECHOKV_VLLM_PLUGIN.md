@@ -66,13 +66,13 @@ pool memory (`capacity.py`). Details and limits: [SELF_TUNING.md](SELF_TUNING.md
 
 ### Precision that comes back
 
-`ECHOKV_HOST_GIB=12` keeps copies of what blocks give up in the CPU's memory (per GPU; about 1.5x the KV cache holds everything). **Turn it on with prefix caching**: without it, a cached
+`ECHOKV_HOST_GIB=12` keeps copies of what blocks give up in the CPU's memory (per GPU, at INT4 or below; for documents beyond what the GPU holds, 41 KB per token at Llama-8B size plus a third: a quarter of the ring is always being rewritten). **Turn it on with prefix caching**: without it, a cached
 document has lost much of its precision by the time a second question arrives (RESULTS.md, "When the work changes").
 
 - *When a block grows back:* a prompt chunk is about to read it (a cached prefix), or, every 16 steps, for any running request, if it is worth at least twice what the memory costs
   (`ChunkPool.grow`, `MARGIN`). Finished requests get nothing.
 - *What it pays with:* free memory first, then the cheapest blocks of others, which leave copies themselves.
-- *What it returns to:* the stored bytes of its best copy, or exactly what shrinking that copy to INT4 gives.
+- *What it returns to:* the stored bytes of its copy, INT4 at most: an INT8 block leaves exactly what shrinking it to INT4 gives. INT8 copies took twice the room and pushed older documents out (RESULTS.md).
 - **Blocks vLLM drops are kept too** (`host_tier.py`). When vLLM reuses a cached block, its content goes to the same ring under the block's hash; a later prompt that starts with
   it (or a preempted request that comes back) gets it back instead of being read again. vLLM's scheduler sees a KV connector, the workers see (block, slot) pairs with the
   step. Before a prefix is promised the workers are asked what the ring still holds. Prefixes under 4 blocks are recomputed. `control.engine_state(llm)["host"]` counts;

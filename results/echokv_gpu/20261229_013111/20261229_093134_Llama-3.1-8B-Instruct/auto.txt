@@ -1,0 +1,629 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+(MainProcess pid=85) INFO 12-29 09:32:01 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 3072, 'block_size': 64, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.8, 'kv_cache_memory_bytes': 8589934592, 'max_num_seqs': 256, 'disable_log_stats': True, 'logits_processors': ['echokv_force:ForceTokens'], 'model': 'unsloth/Llama-3.1-8B-Instruct'}
+(MainProcess pid=85) INFO 12-29 09:32:13 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=85) INFO 12-29 09:32:13 [model.py:2152] Using max model len 3072
+(MainProcess pid=85) INFO 12-29 09:32:13 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=85) INFO 12-29 09:32:13 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1207.07it/s]
+(EngineCore pid=109) INFO 12-29 09:32:16 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='unsloth/Llama-3.1-8B-Instruct', speculative_config=None, tokenizer='unsloth/Llama-3.1-8B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=3072, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=unsloth/Llama-3.1-8B-Instruct, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=109) INFO 12-29 09:32:17 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_a84bb6deab044bf884c56d87f4ae2fb1 backend=nccl
+(EngineCore pid=109) INFO 12-29 09:32:17 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=109) INFO 12-29 09:32:17 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=109) WARNING 12-29 09:32:17 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=109) INFO 12-29 09:32:18 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=109) INFO 12-29 09:32:19 [cuda.py:506] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(EngineCore pid=109) INFO 12-29 09:32:19 [flash_attn.py:1117] Using FlashAttention version 3
+(EngineCore pid=109) INFO 12-29 09:32:20 [base_loader.py:82] Initializing model took 2.234348 seconds
+(EngineCore pid=109) INFO 12-29 09:32:20 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 14.96 GiB. Available RAM: 1016.21 GiB.
+(EngineCore pid=109) INFO 12-29 09:32:20 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:02<00:08,  2.88s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:05<00:05,  2.92s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:08<00:02,  2.91s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.06s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.37s/it]
+
+(EngineCore pid=109) INFO 12-29 09:32:30 [default_loader.py:501] Loading weights took 9.50 seconds
+(EngineCore pid=109) INFO 12-29 09:32:31 [model_runner.py:424] Model loading took 15.0 GiB memory and 13.166180 seconds
+(EngineCore pid=109) INFO 12-29 09:32:31 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=109) INFO 12-29 09:32:31 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=109) INFO 12-29 09:32:32 [monitor.py:40] [backbone] Starting torch.compile
+(EngineCore pid=109) INFO 12-29 09:32:38 [backends.py:1104] [backbone] Using cache directory: /root/.cache/vllm/torch_compile_cache/3132470f14/rank_0_0/backbone for vLLM's torch.compile
+(EngineCore pid=109) INFO 12-29 09:32:38 [backends.py:1166] [backbone] Dynamo bytecode transform time: 6.35 s
+(EngineCore pid=109) INFO 12-29 09:32:44 [backends.py:398] [backbone] Compiling a graph for compile range (1, 16384) takes 6.11 s
+(EngineCore pid=109) INFO 12-29 09:32:48 [backends.py:927] collected artifacts: 33 entries, 3 artifacts, 4317722 bytes total
+(EngineCore pid=109) INFO 12-29 09:32:48 [decorators.py:743] [backbone] saved AOT compiled function to /root/.cache/vllm/torch_compile_cache/torch_aot_compile/5c3c15dac2411cfcb4a0e238edc1b46bc0e0fdef5915654cd50338c7ba1077a7/rank_0_0/model
+(EngineCore pid=109) INFO 12-29 09:32:48 [monitor.py:62] [backbone] torch.compile took 16.05 s in total
+(EngineCore pid=109) INFO 12-29 09:32:48 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.11 s
+(EngineCore pid=109) INFO 12-29 09:32:49 [gpu_worker.py:669] Initial free memory 78.68 GiB, reserved 8.0 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=109) INFO 12-29 09:32:49 [kv_cache_utils.py:2327] GPU KV cache size: 65,536 tokens, Maximum concurrency for 3,072 tokens per request: 21.33x
+(EngineCore pid=109) INFO 12-29 09:32:49 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=109) INFO 12-29 09:32:49 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=109) INFO 12-29 09:32:49 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=109) INFO 12-29 09:32:49 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2413ad3cf5c4413d45f7ee54f09440dbbc4678d03530d919c806550ed578de5b/autotune_configs_dp0_rank0.json
+2026-12-29 09:32:49,670 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=109) INFO 12-29 09:32:49 [kernel_warmup.py:367] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+2026-12-29 09:32:49,693 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:07,  6.72it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:04,  9.99it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 11.50it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:03, 11.42it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:03, 11.40it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:01<00:03, 12.33it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:02, 13.23it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:02, 13.58it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:02, 14.19it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 13.05it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 13.02it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:01<00:02, 12.88it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:02<00:01, 12.99it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:02,  9.66it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:01, 10.64it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01,  9.82it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:02<00:01, 10.70it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:03<00:01, 11.48it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:03<00:01, 12.07it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:03<00:00, 12.61it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:03<00:00, 12.58it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:03<00:00, 12.17it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:03<00:00, 11.21it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:04<00:00, 12.57it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:04<00:00, 10.81it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:04<00:00, 11.69it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):  14%|█▍        | 5/35 [00:00<00:00, 41.59it/s]Capturing CUDA graphs (FULL):  29%|██▊       | 10/35 [00:00<00:00, 42.81it/s]Capturing CUDA graphs (FULL):  43%|████▎     | 15/35 [00:00<00:00, 39.63it/s]Capturing CUDA graphs (FULL):  54%|█████▍    | 19/35 [00:00<00:00, 37.08it/s]Capturing CUDA graphs (FULL):  69%|██████▊   | 24/35 [00:00<00:00, 39.72it/s]Capturing CUDA graphs (FULL):  83%|████████▎ | 29/35 [00:00<00:00, 41.73it/s]Capturing CUDA graphs (FULL):  97%|█████████▋| 34/35 [00:00<00:00, 43.57it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:00<00:00, 41.75it/s]
+(EngineCore pid=109) INFO 12-29 09:33:09 [model_runner.py:1127] Graph capturing finished in 6 secs, took 0.51 GiB
+(EngineCore pid=109) INFO 12-29 09:33:10 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=109) INFO 12-29 09:33:11 [core.py:395] init engine (profile, create kv cache, warmup model) took 39.57 s (compilation: 16.05 s)
+(EngineCore pid=109) WARNING 12-29 09:33:11 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=109) INFO 12-29 09:33:11 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=85) WARNING 12-29 09:33:11 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=85) INFO 12-29 09:33:12 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=85) WARNING 12-29 09:33:12 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+(EngineCore pid=109) WARNING 12-29 09:33:12 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _topk_log_softmax_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(MainProcess pid=85) INFO 12-29 09:39:48 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=109) INFO 12-29 09:39:48 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=109) INFO 12-29 09:39:48 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=109) INFO 12-29 09:39:48 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=109) INFO 12-29 09:39:48 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+
+800 requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).
+
+| config | KV tokens | articles: tokens/s, bits, drift x 1000 | math and chat: tokens/s, bits, drift x 1000 | articles again: tokens/s, bits, drift x 1000 | all requests, s | preempted |
+|---|---:|---:|---:|---:|---:|---:|
+| stock | 65,536 | 9,294, -, 0.00 | 9,362, -, 0.00 | 9,412, -, 0.00 | 396 |  |
+
+Requests that drift more than 0.0015 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+
+Requests that drift more than 0.002 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+
+Requests that drift more than 0.003 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+
+(MainProcess pid=262) INFO 12-29 09:40:06 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 3072, 'block_size': 64, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.8, 'kv_cache_memory_bytes': 8017412096, 'max_num_seqs': 256, 'disable_log_stats': True, 'logits_processors': ['echokv_force:ForceTokens'], 'model': 'unsloth/Llama-3.1-8B-Instruct'}
+(MainProcess pid=262) INFO 12-29 09:40:07 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=262) INFO 12-29 09:40:07 [model.py:2152] Using max model len 3072
+(MainProcess pid=262) INFO 12-29 09:40:07 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=262) INFO 12-29 09:40:07 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1309.54it/s]
+(EngineCore pid=288) INFO 12-29 09:40:09 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='unsloth/Llama-3.1-8B-Instruct', speculative_config=None, tokenizer='unsloth/Llama-3.1-8B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=3072, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=unsloth/Llama-3.1-8B-Instruct, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=288) INFO 12-29 09:40:10 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_81c523bc67264fd791be4341934e8d7b backend=nccl
+(EngineCore pid=288) INFO 12-29 09:40:10 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=288) INFO 12-29 09:40:10 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=288) WARNING 12-29 09:40:10 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=288) INFO 12-29 09:40:11 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=288) INFO 12-29 09:40:11 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(EngineCore pid=288) INFO 12-29 09:40:12 [base_loader.py:82] Initializing model took 1.501392 seconds
+(EngineCore pid=288) INFO 12-29 09:40:13 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 14.96 GiB. Available RAM: 1016.91 GiB.
+(EngineCore pid=288) INFO 12-29 09:40:13 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:03<00:09,  3.06s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:06<00:06,  3.11s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:09<00:03,  3.05s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.15s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.49s/it]
+
+(EngineCore pid=288) INFO 12-29 09:40:23 [default_loader.py:501] Loading weights took 9.97 seconds
+(EngineCore pid=288) INFO 12-29 09:40:23 [model_runner.py:424] Model loading took 15.58 GiB memory and 13.012964 seconds
+(EngineCore pid=288) INFO 12-29 09:40:23 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=288) INFO 12-29 09:40:23 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=288) INFO 12-29 09:40:24 [monitor.py:40] [backbone] Starting torch.compile
+(EngineCore pid=288) INFO 12-29 09:40:31 [backends.py:1104] [backbone] Using cache directory: /root/.cache/vllm/torch_compile_cache/c9c15e27ab/rank_0_0/backbone for vLLM's torch.compile
+(EngineCore pid=288) INFO 12-29 09:40:31 [backends.py:1166] [backbone] Dynamo bytecode transform time: 6.76 s
+(EngineCore pid=288) INFO 12-29 09:40:37 [backends.py:398] [backbone] Compiling a graph for compile range (1, 16384) takes 5.48 s
+(EngineCore pid=288) INFO 12-29 09:40:40 [backends.py:927] collected artifacts: 33 entries, 3 artifacts, 4353324 bytes total
+(EngineCore pid=288) INFO 12-29 09:40:40 [decorators.py:743] [backbone] saved AOT compiled function to /root/.cache/vllm/torch_compile_cache/torch_aot_compile/916a31140568118b3abfd3be55c5d2b1f655fb5208fad08944632e34434532ba/rank_0_0/model
+(EngineCore pid=288) INFO 12-29 09:40:40 [monitor.py:62] [backbone] torch.compile took 15.84 s in total
+(EngineCore pid=288) INFO 12-29 09:40:40 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.10 s
+(EngineCore pid=288) INFO 12-29 09:40:41 [gpu_worker.py:669] Initial free memory 78.68 GiB, reserved 7.47 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=288) INFO 12-29 09:40:41 [kv_cache_utils.py:2327] GPU KV cache size: 195,072 tokens, Maximum concurrency for 3,072 tokens per request: 63.50x
+(EngineCore pid=288) INFO 12-29 09:40:41 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=288) INFO 12-29 09:40:41 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=288) INFO 12-29 09:40:41 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=288) INFO 12-29 09:40:41 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2193c58c1662f09f5c1828436383a8399b59c83f716e9fc7b7d7e4d3ebaced0c/autotune_configs_dp0_rank0.json
+2026-12-29 09:40:41,794 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=288) INFO 12-29 09:40:41 [kernel_warmup.py:367] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=288) INFO 12-29 09:40:46 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 114.9, 'warps=4': 169.3, 'warps=2,maxnreg=128': 100.6, 'warps=4,maxnreg=128': 112.5} -> {'num_warps': 2, 'maxnreg': 128}
+2026-12-29 09:40:48,251 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 15.85it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 15.21it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 13.30it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:03, 12.79it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:02, 13.99it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:00<00:02, 14.51it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:00<00:02, 14.62it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:02, 12.30it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:02, 13.26it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 12.14it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 12.39it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:01<00:02, 10.02it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:02<00:02, 10.57it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:02, 11.41it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:01, 10.71it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 10.68it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:02<00:01, 11.42it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:02<00:01, 11.73it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:03<00:01, 10.61it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:03<00:01, 10.56it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:03<00:00, 11.06it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:03<00:00, 12.17it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:03<00:00, 10.90it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:04<00:00, 11.71it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:04<00:00, 12.85it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:04<00:00, 12.04it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   6%|▌         | 2/35 [00:00<00:01, 17.96it/s]Capturing CUDA graphs (FULL):  17%|█▋        | 6/35 [00:00<00:01, 26.07it/s]Capturing CUDA graphs (FULL):  26%|██▌       | 9/35 [00:00<00:01, 25.72it/s]Capturing CUDA graphs (FULL):  37%|███▋      | 13/35 [00:00<00:00, 28.77it/s]Capturing CUDA graphs (FULL):  49%|████▊     | 17/35 [00:00<00:00, 30.03it/s]Capturing CUDA graphs (FULL):  60%|██████    | 21/35 [00:00<00:00, 31.34it/s]Capturing CUDA graphs (FULL):  71%|███████▏  | 25/35 [00:00<00:00, 31.95it/s]Capturing CUDA graphs (FULL):  83%|████████▎ | 29/35 [00:00<00:00, 30.19it/s]Capturing CUDA graphs (FULL):  94%|█████████▍| 33/35 [00:01<00:00, 31.12it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 29.61it/s]
+(EngineCore pid=288) INFO 12-29 09:41:08 [model_runner.py:1127] Graph capturing finished in 6 secs, took 0.43 GiB
+(EngineCore pid=288) INFO 12-29 09:41:08 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=288) INFO 12-29 09:41:09 [core.py:395] init engine (profile, create kv cache, warmup model) took 45.26 s (compilation: 15.84 s)
+(EngineCore pid=288) WARNING 12-29 09:41:09 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=288) INFO 12-29 09:41:09 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=262) WARNING 12-29 09:41:09 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=262) INFO 12-29 09:41:10 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=262) WARNING 12-29 09:41:10 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+(EngineCore pid=288) WARNING 12-29 09:41:10 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _topk_log_softmax_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=288) WARNING 12-29 09:41:12 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _dequant_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(MainProcess pid=262) INFO 12-29 09:45:59 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=288) INFO 12-29 09:45:59 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=288) INFO 12-29 09:45:59 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=288) INFO 12-29 09:45:59 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=288) INFO 12-29 09:45:59 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+
+800 requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).
+
+| config | KV tokens | articles: tokens/s, bits, drift x 1000 | math and chat: tokens/s, bits, drift x 1000 | articles again: tokens/s, bits, drift x 1000 | all requests, s | preempted |
+|---|---:|---:|---:|---:|---:|---:|
+| stock | 65,536 | 9,294, -, 0.00 | 9,362, -, 0.00 | 9,412, -, 0.00 | 396 |  |
+| echokv-int4 | 195,072 | 12,987, -, 2.98 | 13,023, -, 3.33 | 13,333, -, 3.12 | 288 |  |
+
+Requests that drift more than 0.0015 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 100% (100-100%), first 100% | 100% (99-100%), first 99% | 100% (99-100%), first 100% | no |
+
+Requests that drift more than 0.002 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 97% (95-98%), first 93% | 96% (94-97%), first 91% | 96% (94-97%), first 96% | no |
+
+Requests that drift more than 0.003 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 37% (31-43%), first 33% | 54% (51-58%), first 57% | 37% (32-42%), first 33% | no |
+
+(MainProcess pid=438) INFO 12-29 09:46:17 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 3072, 'block_size': 64, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.8, 'kv_cache_memory_bytes': 8017412096, 'max_num_seqs': 256, 'disable_log_stats': True, 'logits_processors': ['echokv_force:ForceTokens'], 'model': 'unsloth/Llama-3.1-8B-Instruct'}
+(MainProcess pid=438) INFO 12-29 09:46:18 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=438) INFO 12-29 09:46:18 [model.py:2152] Using max model len 3072
+(MainProcess pid=438) INFO 12-29 09:46:18 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=438) INFO 12-29 09:46:18 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1432.86it/s]
+(EngineCore pid=464) INFO 12-29 09:46:20 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='unsloth/Llama-3.1-8B-Instruct', speculative_config=None, tokenizer='unsloth/Llama-3.1-8B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=3072, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=unsloth/Llama-3.1-8B-Instruct, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=464) INFO 12-29 09:46:20 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_88272870ba134f92b38b8b3eda903e2a backend=nccl
+(EngineCore pid=464) INFO 12-29 09:46:20 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=464) INFO 12-29 09:46:20 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=464) WARNING 12-29 09:46:20 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=464) INFO 12-29 09:46:21 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=464) INFO 12-29 09:46:21 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(EngineCore pid=464) INFO 12-29 09:46:23 [base_loader.py:82] Initializing model took 1.887351 seconds
+(EngineCore pid=464) INFO 12-29 09:46:23 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 14.96 GiB. Available RAM: 1016.74 GiB.
+(EngineCore pid=464) INFO 12-29 09:46:23 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:03<00:09,  3.01s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:06<00:06,  3.10s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:09<00:03,  3.09s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:10<00:00,  2.19s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:10<00:00,  2.51s/it]
+
+(EngineCore pid=464) INFO 12-29 09:46:33 [default_loader.py:501] Loading weights took 10.08 seconds
+(EngineCore pid=464) INFO 12-29 09:46:34 [model_runner.py:424] Model loading took 15.7 GiB memory and 13.246093 seconds
+(EngineCore pid=464) INFO 12-29 09:46:34 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=464) INFO 12-29 09:46:34 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=464) INFO 12-29 09:46:36 [caching.py:342] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=33
+(EngineCore pid=464) INFO 12-29 09:46:36 [decorators.py:319] [backbone] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/916a31140568118b3abfd3be55c5d2b1f655fb5208fad08944632e34434532ba/rank_0_0/model
+(EngineCore pid=464) INFO 12-29 09:46:36 [monitor.py:62] [backbone] torch.compile took 0.21 s in total
+(EngineCore pid=464) INFO 12-29 09:46:36 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.16 s
+(EngineCore pid=464) INFO 12-29 09:46:36 [gpu_worker.py:669] Initial free memory 78.68 GiB, reserved 7.47 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=464) INFO 12-29 09:46:36 [kv_cache_utils.py:2327] GPU KV cache size: 216,704 tokens, Maximum concurrency for 3,072 tokens per request: 70.54x
+(EngineCore pid=464) INFO 12-29 09:46:36 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=464) INFO 12-29 09:46:36 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=464) INFO 12-29 09:46:36 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=464) INFO 12-29 09:46:36 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2193c58c1662f09f5c1828436383a8399b59c83f716e9fc7b7d7e4d3ebaced0c/autotune_configs_dp0_rank0.json
+2026-12-29 09:46:36,987 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=464) INFO 12-29 09:46:36 [kernel_warmup.py:367] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=464) INFO 12-29 09:46:47 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 114.9, 'warps=4': 171.8, 'warps=2,maxnreg=128': 100.7, 'warps=4,maxnreg=128': 121.7} -> {'num_warps': 2, 'maxnreg': 128}
+2026-12-29 09:46:53,399 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 16.27it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 15.12it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 12.49it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:03, 11.80it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:03, 12.70it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:00<00:02, 13.04it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:03, 11.10it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:03, 10.48it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:03, 10.81it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 11.51it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 10.03it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:02<00:02, 10.91it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:02<00:02, 10.76it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:02, 10.56it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:02, 10.45it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 10.99it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:03<00:01, 10.31it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:03<00:01, 10.96it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:03<00:01, 11.19it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:03<00:01, 10.75it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:03<00:00, 11.83it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:04<00:00,  9.09it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:04<00:00, 10.07it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:04<00:00, 11.39it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:04<00:00, 11.81it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:04<00:00, 11.22it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   9%|▊         | 3/35 [00:00<00:01, 24.07it/s]Capturing CUDA graphs (FULL):  17%|█▋        | 6/35 [00:00<00:01, 24.63it/s]Capturing CUDA graphs (FULL):  29%|██▊       | 10/35 [00:00<00:00, 28.65it/s]Capturing CUDA graphs (FULL):  37%|███▋      | 13/35 [00:00<00:00, 26.60it/s]Capturing CUDA graphs (FULL):  46%|████▌     | 16/35 [00:00<00:00, 27.50it/s]Capturing CUDA graphs (FULL):  57%|█████▋    | 20/35 [00:00<00:00, 29.81it/s]Capturing CUDA graphs (FULL):  69%|██████▊   | 24/35 [00:00<00:00, 31.16it/s]Capturing CUDA graphs (FULL):  80%|████████  | 28/35 [00:00<00:00, 30.14it/s]Capturing CUDA graphs (FULL):  91%|█████████▏| 32/35 [00:01<00:00, 26.93it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 27.55it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 27.96it/s]
+(EngineCore pid=464) INFO 12-29 09:47:00 [model_runner.py:1127] Graph capturing finished in 6 secs, took 0.43 GiB
+(EngineCore pid=464) INFO 12-29 09:47:01 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=464) INFO 12-29 09:47:01 [core.py:395] init engine (profile, create kv cache, warmup model) took 26.82 s (compilation: 0.21 s)
+(EngineCore pid=464) INFO 12-29 09:47:01 [engine.py:230] EchoKV sets its own bits: from 4, never below 3.5. At most 10% of requests may drift more than 0.002 nats per token from full precision; 2% are checked, five times as many while the bits move. The cache holds 195008 tokens now, 216640 at the lowest setting.
+(EngineCore pid=464) WARNING 12-29 09:47:01 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=464) INFO 12-29 09:47:01 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=438) WARNING 12-29 09:47:01 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=438) INFO 12-29 09:47:02 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=438) WARNING 12-29 09:47:02 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+(EngineCore pid=464) WARNING 12-29 09:47:02 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _topk_log_softmax_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=464) WARNING 12-29 09:47:03 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _dequant_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=464) INFO 12-29 09:47:17 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (none of the last checks drifted too far, 4 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:25 [engine.py:273] EchoKV: 3.9 -> 4.1 bits per value (12% of the last checks drifted too far, 8 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:27 [engine.py:273] EchoKV: 4.1 -> 4.3 bits per value (22% of the last checks drifted too far, 9 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:29 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (27% of the last checks drifted too far, 11 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:29 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (33% of the last checks drifted too far, 12 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:35 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (25% of the last checks drifted too far, 16 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:40 [check.py:295] EchoKV check: last 20 requests drifted 0.0016 nats per token on average, 25% more than 0.002; the most likely token changed 211 times in 9242
+(EngineCore pid=464) INFO 12-29 09:47:41 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (20% of the last checks drifted too far, 20 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:42 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (17% of the last checks drifted too far, 24 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:48 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (14% of the last checks drifted too far, 28 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:53 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (12% of the last checks drifted too far, 32 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:57 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (11% of the last checks drifted too far, 36 counted so far)
+(EngineCore pid=464) INFO 12-29 09:47:59 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 0% more than 0.002; the most likely token changed 166 times in 10122
+(EngineCore pid=464) INFO 12-29 09:48:03 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (10% of the last checks drifted too far, 40 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:07 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (9% of the last checks drifted too far, 44 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:13 [engine.py:273] EchoKV: 3.9 -> 3.8 bits per value (8% of the last checks drifted too far, 48 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:15 [engine.py:273] EchoKV: 3.8 -> 4 bits per value (10% of the last checks drifted too far, 50 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:17 [engine.py:273] EchoKV: 4 -> 4.2 bits per value (12% of the last checks drifted too far, 52 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:19 [engine.py:273] EchoKV: 4.2 -> 4.4 bits per value (13% of the last checks drifted too far, 55 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:19 [check.py:295] EchoKV check: last 20 requests drifted 0.0017 nats per token on average, 20% more than 0.002; the most likely token changed 241 times in 9783
+(EngineCore pid=464) INFO 12-29 09:48:19 [engine.py:273] EchoKV: 4.4 -> 4.6 bits per value (14% of the last checks drifted too far, 56 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:22 [engine.py:273] EchoKV: 4.6 -> 4.8 bits per value (15% of the last checks drifted too far, 59 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:26 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (15% of the last checks drifted too far, 62 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:35 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (14% of the last checks drifted too far, 66 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:38 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (13% of the last checks drifted too far, 70 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:40 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (14% of the last checks drifted too far, 72 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:41 [check.py:295] EchoKV check: last 20 requests drifted 0.0015 nats per token on average, 25% more than 0.002; the most likely token changed 240 times in 11122
+(EngineCore pid=464) INFO 12-29 09:48:45 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (13% of the last checks drifted too far, 76 counted so far)
+(EngineCore pid=464) INFO 12-29 09:48:56 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (12% of the last checks drifted too far, 80 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:04 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (12% of the last checks drifted too far, 84 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:09 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (11% of the last checks drifted too far, 88 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:12 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (11% of the last checks drifted too far, 92 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:14 [check.py:295] EchoKV check: last 20 requests drifted 0.0009 nats per token on average, 0% more than 0.002; the most likely token changed 134 times in 10195
+(EngineCore pid=464) INFO 12-29 09:49:18 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (10% of the last checks drifted too far, 96 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:41 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (10% of the last checks drifted too far, 100 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:46 [engine.py:273] EchoKV: 4 -> 4.2 bits per value (11% of the last checks drifted too far, 104 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:48 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (11% of the last checks drifted too far, 107 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:48 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (8% of the last checks drifted too far, 111 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:50 [check.py:295] EchoKV check: last 20 requests drifted 0.0014 nats per token on average, 5% more than 0.002; the most likely token changed 151 times in 8950
+(EngineCore pid=464) INFO 12-29 09:49:53 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (7% of the last checks drifted too far, 114 counted so far)
+(EngineCore pid=464) INFO 12-29 09:49:57 [engine.py:273] EchoKV: 3.9 -> 4.1 bits per value (8% of the last checks drifted too far, 117 counted so far)
+(EngineCore pid=464) INFO 12-29 09:50:04 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (8% of the last checks drifted too far, 120 counted so far)
+(EngineCore pid=464) INFO 12-29 09:50:08 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (8% of the last checks drifted too far, 124 counted so far)
+(EngineCore pid=464) INFO 12-29 09:50:10 [engine.py:273] EchoKV: 3.9 -> 4.1 bits per value (9% of the last checks drifted too far, 126 counted so far)
+(EngineCore pid=464) INFO 12-29 09:50:24 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (9% of the last checks drifted too far, 130 counted so far)
+(EngineCore pid=464) INFO 12-29 09:50:42 [check.py:295] EchoKV check: last 20 requests drifted 0.0015 nats per token on average, 10% more than 0.002; the most likely token changed 188 times in 9754
+(EngineCore pid=464) INFO 12-29 09:51:02 [engine.py:273] EchoKV: 4 -> 4.2 bits per value (10% of the last checks drifted too far, 134 counted so far)
+(EngineCore pid=464) INFO 12-29 09:51:04 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (10% of the last checks drifted too far, 136 counted so far)
+(EngineCore pid=464) INFO 12-29 09:51:25 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (10% of the last checks drifted too far, 140 counted so far)
+(EngineCore pid=464) INFO 12-29 09:51:36 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (10% of the last checks drifted too far, 144 counted so far)
+(MainProcess pid=438) INFO 12-29 09:52:05 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=464) INFO 12-29 09:52:05 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=464) INFO 12-29 09:52:05 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=464) INFO 12-29 09:52:05 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=464) INFO 12-29 09:52:05 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+
+800 requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).
+
+| config | KV tokens | articles: tokens/s, bits, drift x 1000 | math and chat: tokens/s, bits, drift x 1000 | articles again: tokens/s, bits, drift x 1000 | all requests, s | preempted |
+|---|---:|---:|---:|---:|---:|---:|
+| stock | 65,536 | 9,294, -, 0.00 | 9,362, -, 0.00 | 9,412, -, 0.00 | 396 |  |
+| echokv-int4 | 195,072 | 12,987, -, 2.98 | 13,023, -, 3.33 | 13,333, -, 3.12 | 288 |  |
+| echokv-auto | 216,704 | 12,445, 4.04, 1.51 | 12,443, 3.87, 1.47 | 12,805, 3.94, 1.67 | 302 | 471 |
+
+Requests that drift more than 0.0015 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 100% (100-100%), first 100% | 100% (99-100%), first 99% | 100% (99-100%), first 100% | no |
+| echokv-auto | 42% (32-53%), first 58% | 36% (32-40%), first 3% | 56% (47-66%), first 68% | no |
+
+Requests that drift more than 0.002 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 97% (95-98%), first 93% | 96% (94-97%), first 91% | 96% (94-97%), first 96% | no |
+| echokv-auto | 15% (10-20%), first 32% | 10% (8-12%), first 1% | 22% (16-28%), first 18% | no |
+
+Requests that drift more than 0.003 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 37% (31-43%), first 33% | 54% (51-58%), first 57% | 37% (32-42%), first 33% | no |
+| echokv-auto | 2% (1-4%), first 7% | 2% (1-4%), first 0% | 3% (2-5%), first 0% | yes |
+
+| the server's own checks | checks | their mean KL x 1000 | the same requests against stock | verdicts that agree |
+|---|---:|---:|---:|---:|
+| echokv-auto | 155 | 1.39 | 1.40 | 99% |
+(MainProcess pid=569) INFO 12-29 09:52:24 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 3072, 'block_size': 64, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.8, 'kv_cache_memory_bytes': 8017412096, 'max_num_seqs': 256, 'disable_log_stats': True, 'logits_processors': ['echokv_force:ForceTokens'], 'model': 'unsloth/Llama-3.1-8B-Instruct'}
+(MainProcess pid=569) INFO 12-29 09:52:24 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=569) INFO 12-29 09:52:24 [model.py:2152] Using max model len 3072
+(MainProcess pid=569) INFO 12-29 09:52:24 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=569) INFO 12-29 09:52:24 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1496.96it/s]
+(EngineCore pid=594) INFO 12-29 09:52:27 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='unsloth/Llama-3.1-8B-Instruct', speculative_config=None, tokenizer='unsloth/Llama-3.1-8B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=3072, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=unsloth/Llama-3.1-8B-Instruct, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=594) INFO 12-29 09:52:27 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_34b3e8f6d0df48da88c45ec9b3cce6bd backend=nccl
+(EngineCore pid=594) INFO 12-29 09:52:27 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=594) INFO 12-29 09:52:27 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=594) WARNING 12-29 09:52:27 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=594) INFO 12-29 09:52:28 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=594) INFO 12-29 09:52:28 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(EngineCore pid=594) INFO 12-29 09:52:30 [base_loader.py:82] Initializing model took 1.934062 seconds
+(EngineCore pid=594) INFO 12-29 09:52:30 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 14.96 GiB. Available RAM: 1016.71 GiB.
+(EngineCore pid=594) INFO 12-29 09:52:30 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:02<00:08,  2.98s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:06<00:06,  3.07s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:09<00:03,  3.04s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.15s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.47s/it]
+
+(EngineCore pid=594) INFO 12-29 09:52:40 [default_loader.py:501] Loading weights took 9.92 seconds
+(EngineCore pid=594) INFO 12-29 09:52:41 [model_runner.py:424] Model loading took 15.7 GiB memory and 13.179603 seconds
+(EngineCore pid=594) INFO 12-29 09:52:41 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=594) INFO 12-29 09:52:41 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=594) INFO 12-29 09:52:42 [caching.py:342] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=33
+(EngineCore pid=594) INFO 12-29 09:52:42 [decorators.py:319] [backbone] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/916a31140568118b3abfd3be55c5d2b1f655fb5208fad08944632e34434532ba/rank_0_0/model
+(EngineCore pid=594) INFO 12-29 09:52:42 [monitor.py:62] [backbone] torch.compile took 0.22 s in total
+(EngineCore pid=594) INFO 12-29 09:52:42 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.10 s
+(EngineCore pid=594) INFO 12-29 09:52:43 [gpu_worker.py:669] Initial free memory 78.68 GiB, reserved 7.47 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=594) INFO 12-29 09:52:43 [kv_cache_utils.py:2327] GPU KV cache size: 243,712 tokens, Maximum concurrency for 3,072 tokens per request: 79.33x
+(EngineCore pid=594) INFO 12-29 09:52:43 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=594) INFO 12-29 09:52:43 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=594) INFO 12-29 09:52:43 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=594) INFO 12-29 09:52:43 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2193c58c1662f09f5c1828436383a8399b59c83f716e9fc7b7d7e4d3ebaced0c/autotune_configs_dp0_rank0.json
+2026-12-29 09:52:43,493 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=594) INFO 12-29 09:52:43 [kernel_warmup.py:367] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=594) INFO 12-29 09:52:54 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 114.1, 'warps=4': 171.1, 'warps=2,maxnreg=128': 101.1, 'warps=4,maxnreg=128': 121.0} -> {'num_warps': 2, 'maxnreg': 128}
+2026-12-29 09:53:02,368 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 15.07it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 15.06it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 12.23it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:04, 10.63it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:03, 11.95it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:01<00:03, 10.93it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:03, 11.70it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:02, 12.06it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:02, 11.76it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:02, 12.69it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 10.71it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:02<00:02, 11.64it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:02<00:02, 12.10it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:02, 11.45it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:01, 11.24it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 10.48it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:02<00:01, 10.35it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:03<00:01, 10.94it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:03<00:01, 11.21it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:03<00:00, 11.31it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:03<00:00, 12.33it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:03<00:00, 10.47it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:04<00:00, 11.59it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:04<00:00, 11.77it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:04<00:00, 11.87it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:04<00:00, 11.62it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   9%|▊         | 3/35 [00:00<00:01, 29.61it/s]Capturing CUDA graphs (FULL):  20%|██        | 7/35 [00:00<00:00, 30.90it/s]Capturing CUDA graphs (FULL):  31%|███▏      | 11/35 [00:00<00:00, 29.50it/s]Capturing CUDA graphs (FULL):  43%|████▎     | 15/35 [00:00<00:00, 31.83it/s]Capturing CUDA graphs (FULL):  54%|█████▍    | 19/35 [00:00<00:00, 29.44it/s]Capturing CUDA graphs (FULL):  66%|██████▌   | 23/35 [00:00<00:00, 30.90it/s]Capturing CUDA graphs (FULL):  77%|███████▋  | 27/35 [00:00<00:00, 32.37it/s]Capturing CUDA graphs (FULL):  89%|████████▊ | 31/35 [00:00<00:00, 33.37it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 32.24it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 31.56it/s]
+(EngineCore pid=594) INFO 12-29 09:53:22 [model_runner.py:1127] Graph capturing finished in 6 secs, took 0.43 GiB
+(EngineCore pid=594) INFO 12-29 09:53:23 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=594) INFO 12-29 09:53:23 [core.py:395] init engine (profile, create kv cache, warmup model) took 42.24 s (compilation: 0.22 s)
+(EngineCore pid=594) INFO 12-29 09:53:23 [engine.py:230] EchoKV sets its own bits: from 4, never below 3. At most 10% of requests may drift more than 0.0015 nats per token from full precision; 5% are checked, five times as many while the bits move. The cache holds 195008 tokens now, 243648 at the lowest setting.
+(EngineCore pid=594) WARNING 12-29 09:53:23 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=594) INFO 12-29 09:53:23 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=569) WARNING 12-29 09:53:23 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=569) INFO 12-29 09:53:24 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=569) WARNING 12-29 09:53:24 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+(EngineCore pid=594) WARNING 12-29 09:53:24 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _topk_log_softmax_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=594) WARNING 12-29 09:53:26 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _dequant_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=594) INFO 12-29 09:53:37 [engine.py:273] EchoKV: 4 -> 4.3 bits per value (100% of the last checks drifted too far, 1 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:39 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (100% of the last checks drifted too far, 2 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:40 [engine.py:273] EchoKV: 4.5 -> 4.9 bits per value (67% of the last checks drifted too far, 6 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:40 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (50% of the last checks drifted too far, 8 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:42 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (33% of the last checks drifted too far, 12 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:43 [engine.py:273] EchoKV: 4.7 -> 4.9 bits per value (36% of the last checks drifted too far, 14 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:43 [check.py:295] EchoKV check: last 20 requests drifted 0.0016 nats per token on average, 45% more than 0.0015; the most likely token changed 163 times in 6974
+(EngineCore pid=594) INFO 12-29 09:53:47 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (28% of the last checks drifted too far, 18 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:51 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (23% of the last checks drifted too far, 22 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:56 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (19% of the last checks drifted too far, 26 counted so far)
+(EngineCore pid=594) INFO 12-29 09:53:58 [check.py:295] EchoKV check: last 20 requests drifted 0.0014 nats per token on average, 30% more than 0.0015; the most likely token changed 218 times in 10489
+(EngineCore pid=594) INFO 12-29 09:53:58 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (17% of the last checks drifted too far, 30 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:03 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (15% of the last checks drifted too far, 34 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:06 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (13% of the last checks drifted too far, 38 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:07 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (12% of the last checks drifted too far, 42 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:12 [check.py:295] EchoKV check: last 20 requests drifted 0.0009 nats per token on average, 0% more than 0.0015; the most likely token changed 165 times in 9785
+(EngineCore pid=594) INFO 12-29 09:54:12 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (11% of the last checks drifted too far, 46 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:15 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (10% of the last checks drifted too far, 50 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:19 [engine.py:273] EchoKV: 4 -> 4.2 bits per value (12% of the last checks drifted too far, 52 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:22 [engine.py:273] EchoKV: 4.2 -> 4.4 bits per value (12% of the last checks drifted too far, 56 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:23 [engine.py:273] EchoKV: 4.4 -> 4.6 bits per value (14% of the last checks drifted too far, 57 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:23 [engine.py:273] EchoKV: 4.6 -> 4.8 bits per value (15% of the last checks drifted too far, 59 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:23 [check.py:295] EchoKV check: last 20 requests drifted 0.0012 nats per token on average, 20% more than 0.0015; the most likely token changed 202 times in 10721
+(EngineCore pid=594) INFO 12-29 09:54:24 [engine.py:273] EchoKV: 4.8 -> 5 bits per value (16% of the last checks drifted too far, 62 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:25 [engine.py:273] EchoKV: 5 -> 4.9 bits per value (16% of the last checks drifted too far, 64 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:28 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (15% of the last checks drifted too far, 68 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:30 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (14% of the last checks drifted too far, 72 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:31 [engine.py:273] EchoKV: 4.7 -> 5 bits per value (15% of the last checks drifted too far, 73 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:32 [engine.py:273] EchoKV: 5 -> 4.9 bits per value (15% of the last checks drifted too far, 74 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:35 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (14% of the last checks drifted too far, 78 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:37 [check.py:295] EchoKV check: last 20 requests drifted 0.0013 nats per token on average, 15% more than 0.0015; the most likely token changed 206 times in 10731
+(EngineCore pid=594) INFO 12-29 09:54:38 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (13% of the last checks drifted too far, 82 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:40 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (13% of the last checks drifted too far, 86 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:42 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (12% of the last checks drifted too far, 90 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:45 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (12% of the last checks drifted too far, 94 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:46 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (11% of the last checks drifted too far, 98 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:47 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 0% more than 0.0015; the most likely token changed 168 times in 9529
+(EngineCore pid=594) INFO 12-29 09:54:48 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (11% of the last checks drifted too far, 101 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:50 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (9% of the last checks drifted too far, 104 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:50 [engine.py:273] EchoKV: 4.4 -> 4.6 bits per value (9% of the last checks drifted too far, 106 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:52 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (9% of the last checks drifted too far, 110 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:57 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (8% of the last checks drifted too far, 114 counted so far)
+(EngineCore pid=594) INFO 12-29 09:54:59 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (8% of the last checks drifted too far, 118 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:00 [check.py:295] EchoKV check: last 20 requests drifted 0.0011 nats per token on average, 10% more than 0.0015; the most likely token changed 186 times in 11649
+(EngineCore pid=594) INFO 12-29 09:55:01 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (8% of the last checks drifted too far, 122 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:04 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (8% of the last checks drifted too far, 126 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:07 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (8% of the last checks drifted too far, 130 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:07 [engine.py:273] EchoKV: 4 -> 4.3 bits per value (9% of the last checks drifted too far, 131 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:09 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (9% of the last checks drifted too far, 132 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:10 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (9% of the last checks drifted too far, 136 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:15 [engine.py:273] EchoKV: 4.1 -> 4.3 bits per value (10% of the last checks drifted too far, 138 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:15 [check.py:295] EchoKV check: last 20 requests drifted 0.0011 nats per token on average, 10% more than 0.0015; the most likely token changed 195 times in 11084
+(EngineCore pid=594) INFO 12-29 09:55:17 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (11% of the last checks drifted too far, 140 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:19 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (12% of the last checks drifted too far, 142 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:20 [engine.py:273] EchoKV: 4.7 -> 4.9 bits per value (13% of the last checks drifted too far, 145 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:23 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (13% of the last checks drifted too far, 148 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:25 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (12% of the last checks drifted too far, 152 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:34 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (11% of the last checks drifted too far, 156 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:35 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 15% more than 0.0015; the most likely token changed 208 times in 11912
+(EngineCore pid=594) INFO 12-29 09:55:37 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (9% of the last checks drifted too far, 160 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:40 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (8% of the last checks drifted too far, 164 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:48 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (8% of the last checks drifted too far, 168 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:52 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (9% of the last checks drifted too far, 171 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:55 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (8% of the last checks drifted too far, 175 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:56 [engine.py:273] EchoKV: 4.4 -> 4.6 bits per value (9% of the last checks drifted too far, 177 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:58 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 10% more than 0.0015; the most likely token changed 122 times in 9126
+(EngineCore pid=594) INFO 12-29 09:55:58 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (9% of the last checks drifted too far, 180 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:58 [engine.py:273] EchoKV: 4.5 -> 4.8 bits per value (10% of the last checks drifted too far, 181 counted so far)
+(EngineCore pid=594) INFO 12-29 09:55:59 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (10% of the last checks drifted too far, 182 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:01 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (10% of the last checks drifted too far, 186 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:04 [engine.py:273] EchoKV: 4.6 -> 4.8 bits per value (11% of the last checks drifted too far, 190 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:05 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (11% of the last checks drifted too far, 192 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:08 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (11% of the last checks drifted too far, 196 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:09 [check.py:295] EchoKV check: last 20 requests drifted 0.0009 nats per token on average, 10% more than 0.0015; the most likely token changed 148 times in 10824
+(EngineCore pid=594) INFO 12-29 09:56:11 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (11% of the last checks drifted too far, 200 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:14 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (11% of the last checks drifted too far, 204 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:14 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (10% of the last checks drifted too far, 206 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:15 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (10% of the last checks drifted too far, 210 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:18 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (10% of the last checks drifted too far, 214 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:22 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (10% of the last checks drifted too far, 218 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:23 [check.py:295] EchoKV check: last 20 requests drifted 0.0008 nats per token on average, 5% more than 0.0015; the most likely token changed 130 times in 9076
+(EngineCore pid=594) INFO 12-29 09:56:25 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (10% of the last checks drifted too far, 222 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:27 [engine.py:273] EchoKV: 4.2 -> 4.5 bits per value (11% of the last checks drifted too far, 223 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:30 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (11% of the last checks drifted too far, 224 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:36 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (11% of the last checks drifted too far, 228 counted so far)
+(EngineCore pid=594) INFO 12-29 09:56:54 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (10% of the last checks drifted too far, 232 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:04 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (10% of the last checks drifted too far, 236 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:14 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 5% more than 0.0015; the most likely token changed 172 times in 10229
+(EngineCore pid=594) INFO 12-29 09:57:14 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (8% of the last checks drifted too far, 240 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:15 [engine.py:273] EchoKV: 4 -> 4.3 bits per value (9% of the last checks drifted too far, 241 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:19 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (8% of the last checks drifted too far, 242 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:19 [engine.py:273] EchoKV: 4.2 -> 4.5 bits per value (9% of the last checks drifted too far, 243 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:20 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (10% of the last checks drifted too far, 244 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:22 [engine.py:273] EchoKV: 4.7 -> 4.9 bits per value (10% of the last checks drifted too far, 246 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:30 [engine.py:273] EchoKV: 4.9 -> 4.8 bits per value (10% of the last checks drifted too far, 248 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:39 [engine.py:273] EchoKV: 4.8 -> 4.7 bits per value (10% of the last checks drifted too far, 252 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:51 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (10% of the last checks drifted too far, 256 counted so far)
+(EngineCore pid=594) INFO 12-29 09:57:57 [check.py:295] EchoKV check: last 20 requests drifted 0.0012 nats per token on average, 25% more than 0.0015; the most likely token changed 198 times in 9067
+(EngineCore pid=594) INFO 12-29 09:57:58 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (10% of the last checks drifted too far, 260 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:01 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (10% of the last checks drifted too far, 264 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:04 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (10% of the last checks drifted too far, 268 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:05 [check.py:295] EchoKV check: last 20 requests drifted 0.0008 nats per token on average, 0% more than 0.0015; the most likely token changed 142 times in 9652
+(EngineCore pid=594) INFO 12-29 09:58:07 [engine.py:273] EchoKV: 4.3 -> 4.5 bits per value (10% of the last checks drifted too far, 272 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:09 [engine.py:273] EchoKV: 4.5 -> 4.7 bits per value (11% of the last checks drifted too far, 274 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:10 [engine.py:273] EchoKV: 4.7 -> 4.6 bits per value (11% of the last checks drifted too far, 276 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:12 [engine.py:273] EchoKV: 4.6 -> 4.5 bits per value (10% of the last checks drifted too far, 280 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:13 [engine.py:273] EchoKV: 4.5 -> 4.4 bits per value (9% of the last checks drifted too far, 284 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:16 [engine.py:273] EchoKV: 4.4 -> 4.3 bits per value (9% of the last checks drifted too far, 288 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:17 [check.py:295] EchoKV check: last 20 requests drifted 0.0010 nats per token on average, 10% more than 0.0015; the most likely token changed 158 times in 9381
+(EngineCore pid=594) INFO 12-29 09:58:20 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (8% of the last checks drifted too far, 292 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:20 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (8% of the last checks drifted too far, 296 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:23 [engine.py:273] EchoKV: 4.1 -> 4.3 bits per value (9% of the last checks drifted too far, 300 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:24 [engine.py:273] EchoKV: 4.3 -> 4.2 bits per value (9% of the last checks drifted too far, 302 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:27 [engine.py:273] EchoKV: 4.2 -> 4.1 bits per value (8% of the last checks drifted too far, 306 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:31 [check.py:295] EchoKV check: last 20 requests drifted 0.0011 nats per token on average, 5% more than 0.0015; the most likely token changed 174 times in 10311
+(EngineCore pid=594) INFO 12-29 09:58:31 [engine.py:273] EchoKV: 4.1 -> 4 bits per value (8% of the last checks drifted too far, 310 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:34 [engine.py:273] EchoKV: 4 -> 3.9 bits per value (8% of the last checks drifted too far, 314 counted so far)
+(EngineCore pid=594) INFO 12-29 09:58:37 [engine.py:273] EchoKV: 3.9 -> 4.1 bits per value (9% of the last checks drifted too far, 318 counted so far)
+(MainProcess pid=569) INFO 12-29 09:58:44 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=594) INFO 12-29 09:58:44 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=594) INFO 12-29 09:58:44 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=594) INFO 12-29 09:58:44 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=594) INFO 12-29 09:58:44 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+
+800 requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).
+
+| config | KV tokens | articles: tokens/s, bits, drift x 1000 | math and chat: tokens/s, bits, drift x 1000 | articles again: tokens/s, bits, drift x 1000 | all requests, s | preempted |
+|---|---:|---:|---:|---:|---:|---:|
+| stock | 65,536 | 9,294, -, 0.00 | 9,362, -, 0.00 | 9,412, -, 0.00 | 396 |  |
+| echokv-int4 | 195,072 | 12,987, -, 2.98 | 13,023, -, 3.33 | 13,333, -, 3.12 | 288 |  |
+| echokv-auto | 216,704 | 12,445, 4.04, 1.51 | 12,443, 3.87, 1.47 | 12,805, 3.94, 1.67 | 302 | 471 |
+| echokv-auto-low | 243,712 | 11,585, 4.10, 1.16 | 11,526, 4.18, 0.99 | 11,902, 4.20, 1.06 | 319 | 378 |
+
+Requests that drift more than 0.0015 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 100% (100-100%), first 100% | 100% (99-100%), first 99% | 100% (99-100%), first 100% | no |
+| echokv-auto | 42% (32-53%), first 58% | 36% (32-40%), first 3% | 56% (47-66%), first 68% | no |
+| echokv-auto-low | 12% (8-16%), first 45% | 8% (6-9%), first 7% | 8% (6-11%), first 47% | yes |
+
+Requests that drift more than 0.002 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 97% (95-98%), first 93% | 96% (94-97%), first 91% | 96% (94-97%), first 96% | no |
+| echokv-auto | 15% (10-20%), first 32% | 10% (8-12%), first 1% | 22% (16-28%), first 18% | no |
+| echokv-auto-low | 4% (2-5%), first 22% | 2% (2-4%), first 3% | 0% (0-1%), first 4% | yes |
+
+Requests that drift more than 0.003 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 37% (31-43%), first 33% | 54% (51-58%), first 57% | 37% (32-42%), first 33% | no |
+| echokv-auto | 2% (1-4%), first 7% | 2% (1-4%), first 0% | 3% (2-5%), first 0% | yes |
+| echokv-auto-low | 0% (0-1%), first 6% | 0% (0-1%), first 0% | 0% (0-1%), first 0% | yes |
+
+| the server's own checks | checks | their mean KL x 1000 | the same requests against stock | verdicts that agree |
+|---|---:|---:|---:|---:|
+| echokv-auto | 155 | 1.39 | 1.40 | 99% |
+| echokv-auto-low | 358 | 1.09 | 1.10 | 99% |
+(MainProcess pid=736) INFO 12-29 09:59:03 [api_utils.py:286] non-default args: {'dtype': 'bfloat16', 'max_model_len': 3072, 'block_size': 64, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.8, 'kv_cache_memory_bytes': 8017412096, 'max_num_seqs': 256, 'disable_log_stats': True, 'logits_processors': ['echokv_force:ForceTokens'], 'model': 'unsloth/Llama-3.1-8B-Instruct'}
+(MainProcess pid=736) INFO 12-29 09:59:04 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=736) INFO 12-29 09:59:04 [model.py:2152] Using max model len 3072
+(MainProcess pid=736) INFO 12-29 09:59:04 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=736) INFO 12-29 09:59:04 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1369.05it/s]
+(EngineCore pid=762) INFO 12-29 09:59:06 [core.py:133] Initializing a V1 LLM engine (v0.32.0) with config: model='unsloth/Llama-3.1-8B-Instruct', speculative_config=None, tokenizer='unsloth/Llama-3.1-8B-Instruct', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=3072, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=unsloth/Llama-3.1-8B-Instruct, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=762) INFO 12-29 09:59:06 [parallel_state.py:1906] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_02081fbac81d43789aa7d413dd6e0603 backend=nccl
+(EngineCore pid=762) INFO 12-29 09:59:06 [parallel_state.py:2350] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=762) INFO 12-29 09:59:06 [gpu_worker.py:518] Using V2 Model Runner
+(EngineCore pid=762) WARNING 12-29 09:59:06 [flashinfer.py:143] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.0.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=762) INFO 12-29 09:59:07 [model_runner.py:392] Loading model from scratch...
+(EngineCore pid=762) INFO 12-29 09:59:08 [cuda.py:446] Using AttentionBackendEnum.CUSTOM backend.
+(EngineCore pid=762) INFO 12-29 09:59:09 [base_loader.py:82] Initializing model took 1.617720 seconds
+(EngineCore pid=762) INFO 12-29 09:59:09 [weight_utils.py:1108] Filesystem type for checkpoints: 9P. Checkpoint size: 14.96 GiB. Available RAM: 1016.72 GiB.
+(EngineCore pid=762) INFO 12-29 09:59:09 [weight_utils.py:1131] Auto-prefetch is disabled because the filesystem (9P) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/4 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:  25% Completed | 1/4 [00:02<00:08,  2.79s/it]
+Loading safetensors checkpoint shards:  50% Completed | 2/4 [00:05<00:05,  2.86s/it]
+Loading safetensors checkpoint shards:  75% Completed | 3/4 [00:08<00:02,  2.83s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.01s/it]
+Loading safetensors checkpoint shards: 100% Completed | 4/4 [00:09<00:00,  2.31s/it]
+
+(EngineCore pid=762) INFO 12-29 09:59:19 [default_loader.py:501] Loading weights took 9.26 seconds
+(EngineCore pid=762) INFO 12-29 09:59:20 [model_runner.py:424] Model loading took 15.7 GiB memory and 12.586901 seconds
+(EngineCore pid=762) INFO 12-29 09:59:20 [topk_topp_sampler.py:96] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=762) INFO 12-29 09:59:20 [utils.py:347] Using LBNHC KV cache layout.
+(EngineCore pid=762) INFO 12-29 09:59:21 [caching.py:342] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=33
+(EngineCore pid=762) INFO 12-29 09:59:21 [decorators.py:319] [backbone] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/916a31140568118b3abfd3be55c5d2b1f655fb5208fad08944632e34434532ba/rank_0_0/model
+(EngineCore pid=762) INFO 12-29 09:59:21 [monitor.py:62] [backbone] torch.compile took 0.22 s in total
+(EngineCore pid=762) INFO 12-29 09:59:21 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.10 s
+(EngineCore pid=762) INFO 12-29 09:59:22 [gpu_worker.py:669] Initial free memory 78.68 GiB, reserved 7.47 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=762) INFO 12-29 09:59:22 [kv_cache_utils.py:2327] GPU KV cache size: 195,072 tokens, Maximum concurrency for 3,072 tokens per request: 63.50x
+(EngineCore pid=762) INFO 12-29 09:59:22 [kernel_warmup.py:176] JIT kernel warmup starting.
+(EngineCore pid=762) INFO 12-29 09:59:22 [kernel_warmup.py:189] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=762) INFO 12-29 09:59:22 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(EngineCore pid=762) INFO 12-29 09:59:22 [kernel_warmup.py:460] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.0.post1/90a/2193c58c1662f09f5c1828436383a8399b59c83f716e9fc7b7d7e4d3ebaced0c/autotune_configs_dp0_rank0.json
+2026-12-29 09:59:22,185 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=762) INFO 12-29 09:59:22 [kernel_warmup.py:367] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=762) INFO 12-29 09:59:22 [tune.py:119] EchoKV decode kernel, us per call of 64x1000 tokens: {'warps=2': 115.8, 'warps=4': 174.2, 'warps=2,maxnreg=128': 100.8, 'warps=4,maxnreg=128': 123.7} -> {'num_warps': 2, 'maxnreg': 128}
+2026-12-29 09:59:22,542 - INFO - autotuner.py:1069 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 15.23it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:03, 15.12it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:00<00:03, 11.54it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:04, 10.27it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:03, 11.64it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:00<00:03, 12.05it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:01<00:02, 12.49it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:01<00:03,  9.40it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:01<00:03,  9.62it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:01<00:03, 10.10it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:02, 10.87it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:02<00:02, 10.68it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:02<00:02,  9.88it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:02<00:02, 10.63it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:02<00:02,  9.89it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:02<00:01, 10.60it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:03<00:01, 11.07it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:03<00:01,  9.07it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:03<00:01,  9.38it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:03<00:01, 10.53it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:03<00:00, 11.61it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:04<00:00, 12.13it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:04<00:00, 12.48it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:04<00:00, 11.46it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:04<00:00, 12.77it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:04<00:00, 11.09it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/35 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   6%|▌         | 2/35 [00:00<00:01, 17.48it/s]Capturing CUDA graphs (FULL):  17%|█▋        | 6/35 [00:00<00:01, 27.26it/s]Capturing CUDA graphs (FULL):  29%|██▊       | 10/35 [00:00<00:00, 30.69it/s]Capturing CUDA graphs (FULL):  40%|████      | 14/35 [00:00<00:00, 32.37it/s]Capturing CUDA graphs (FULL):  51%|█████▏    | 18/35 [00:00<00:00, 32.97it/s]Capturing CUDA graphs (FULL):  63%|██████▎   | 22/35 [00:00<00:00, 28.27it/s]Capturing CUDA graphs (FULL):  71%|███████▏  | 25/35 [00:00<00:00, 27.88it/s]Capturing CUDA graphs (FULL):  83%|████████▎ | 29/35 [00:00<00:00, 30.14it/s]Capturing CUDA graphs (FULL):  94%|█████████▍| 33/35 [00:01<00:00, 29.84it/s]Capturing CUDA graphs (FULL): 100%|██████████| 35/35 [00:01<00:00, 29.85it/s]
+(EngineCore pid=762) INFO 12-29 09:59:29 [model_runner.py:1127] Graph capturing finished in 6 secs, took 0.43 GiB
+(EngineCore pid=762) INFO 12-29 09:59:30 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=762) INFO 12-29 09:59:30 [core.py:395] init engine (profile, create kv cache, warmup model) took 10.62 s (compilation: 0.22 s)
+(EngineCore pid=762) WARNING 12-29 09:59:30 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(EngineCore pid=762) INFO 12-29 09:59:30 [kernel.py:467] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(MainProcess pid=736) WARNING 12-29 09:59:30 [serial_utils.py:78] Allowing insecure serialization using pickle due to VLLM_ALLOW_INSECURE_SERIALIZATION=1
+(MainProcess pid=736) INFO 12-29 09:59:31 [hf.py:648] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(MainProcess pid=736) WARNING 12-29 09:59:31 [input_processor.py:408] Passing raw prompts to InputProcessor is deprecated and will be removed in the future. You should instead pass the outputs of Renderer.render_cmpl() or Renderer.render_chat().
+(EngineCore pid=762) WARNING 12-29 09:59:32 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _topk_log_softmax_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=762) WARNING 12-29 09:59:32 [jit_monitor.py:140] Triton kernel JIT compilation during inference: _dequant_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(MainProcess pid=736) INFO 12-29 10:04:34 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=762) INFO 12-29 10:04:34 [core.py:1454] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=762) INFO 12-29 10:04:34 [core.py:1635] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=762) INFO 12-29 10:04:34 [core.py:1666] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=762) INFO 12-29 10:04:34 [core.py:1499] [shutdown] EngineCore: exiting busy loop
+
+800 requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).
+
+| config | KV tokens | articles: tokens/s, bits, drift x 1000 | math and chat: tokens/s, bits, drift x 1000 | articles again: tokens/s, bits, drift x 1000 | all requests, s | preempted |
+|---|---:|---:|---:|---:|---:|---:|
+| stock | 65,536 | 9,294, -, 0.00 | 9,362, -, 0.00 | 9,412, -, 0.00 | 396 |  |
+| echokv-int4 | 195,072 | 12,987, -, 2.98 | 13,023, -, 3.33 | 13,333, -, 3.12 | 288 |  |
+| echokv-auto | 216,704 | 12,445, 4.04, 1.51 | 12,443, 3.87, 1.47 | 12,805, 3.94, 1.67 | 302 | 471 |
+| echokv-auto-low | 243,712 | 11,585, 4.10, 1.16 | 11,526, 4.18, 0.99 | 11,902, 4.20, 1.06 | 319 | 378 |
+| echokv-4bit-live-auto | 195,072 | 12,394, 4.00, 1.80 | 12,360, 4.00, 1.59 | 12,597, 4.00, 1.65 | 302 | 809 |
+
+Requests that drift more than 0.0015 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 100% (100-100%), first 100% | 100% (99-100%), first 99% | 100% (99-100%), first 100% | no |
+| echokv-auto | 42% (32-53%), first 58% | 36% (32-40%), first 3% | 56% (47-66%), first 68% | no |
+| echokv-auto-low | 12% (8-16%), first 45% | 8% (6-9%), first 7% | 8% (6-11%), first 47% | yes |
+| echokv-4bit-live-auto | 70% (66-73%), first 55% | 47% (43-50%), first 48% | 58% (48-68%), first 72% | no |
+
+Requests that drift more than 0.002 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 97% (95-98%), first 93% | 96% (94-97%), first 91% | 96% (94-97%), first 96% | no |
+| echokv-auto | 15% (10-20%), first 32% | 10% (8-12%), first 1% | 22% (16-28%), first 18% | no |
+| echokv-auto-low | 4% (2-5%), first 22% | 2% (2-4%), first 3% | 0% (0-1%), first 4% | yes |
+| echokv-4bit-live-auto | 25% (21-28%), first 31% | 15% (13-17%), first 17% | 19% (15-23%), first 24% | no |
+
+Requests that drift more than 0.003 nats per token: second half of each phase (90% interval), and the first 100 requests after the change
+
+| config | articles | math and chat | articles again | at most 15% everywhere |
+|---|---:|---:|---:|---:|
+| echokv-int4 | 37% (31-43%), first 33% | 54% (51-58%), first 57% | 37% (32-42%), first 33% | no |
+| echokv-auto | 2% (1-4%), first 7% | 2% (1-4%), first 0% | 3% (2-5%), first 0% | yes |
+| echokv-auto-low | 0% (0-1%), first 6% | 0% (0-1%), first 0% | 0% (0-1%), first 0% | yes |
+| echokv-4bit-live-auto | 3% (2-5%), first 7% | 2% (1-4%), first 9% | 3% (1-4%), first 1% | yes |
+
+| the server's own checks | checks | their mean KL x 1000 | the same requests against stock | verdicts that agree |
+|---|---:|---:|---:|---:|
+| echokv-auto | 155 | 1.39 | 1.40 | 99% |
+| echokv-auto-low | 358 | 1.09 | 1.10 | 99% |

@@ -6,8 +6,8 @@ moves the setting itself while traffic changes. This is now the paper's main cla
 **Status (2026-12-28): steps 1 and 2 are built and tested on a laptop** (real vLLM on the CPU, a 0.5B model; kernels in the Triton interpreter). On an H100 the
 tests of changing the bits and of the check's KL pass (0.5B model); nothing is measured on Llama-8B. Numbers: RESULTS.md, "Live checks and changing the bits while running".
 
-**Step 3 is built too** (`ECHOKV_AUTO=1`; guide: [ECHOKV_VLLM_PLUGIN.md](ECHOKV_VLLM_PLUGIN.md), "A server that sets its own bits") and ran on an H100: RESULTS.md, "A server that sets its own bits". Of the three targets below, the first was missed
-in one of three phases of a short run; the other two are not decided yet. What differs from the plan: the limit is 0.002, the bits stay above what the calibration vouches for, results count only for the
+**Step 3 is built too** (`ECHOKV_AUTO=1`; guide: [ECHOKV_VLLM_PLUGIN.md](ECHOKV_VLLM_PLUGIN.md), "A server that sets its own bits") and ran on an H100: RESULTS.md, first two results sections. Of the three targets below, the first was missed
+in one of three phases (22% over the limit instead of 10%), and auto did not beat a fixed setting (2026-12-29). What differs from the plan: the limit is 0.002, the bits stay above what the calibration vouches for, results count only for the
 setting their request was really served at, and checks run at 2% (10% while searching). `python -m evaluation.quality_contract.tuner_sim` simulates it.
 
 Two things turned out differently from this plan:

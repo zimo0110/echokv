@@ -56,8 +56,10 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
   until measured (`ChunkPool.hold`). Confirmed on an H100 for Mistral-7B and Qwen3-8B (RESULTS.md); Llama and Qwen2.5 not rerun. To test a rule on
   a real 7-8B model without a GPU: `results/live_score_sim/facts/` (about 35 s per 8K prompt, one layer in memory at a time).
 - Four models now (Mistral-7B, Qwen2.5-7B calibrated with the one command); full GSM8K within 1 point of stock. 3 bits is not safe.
-- **The server finds its own memory setting from a quality limit: `ECHOKV_AUTO=1`** (`tuner.py`, 2026-12-28; guide in docs/ECHOKV_VLLM_PLUGIN.md, numbers in RESULTS.md, first results section). Works on an H100: 1.3x stock's speed, faster than
-  vLLM's own 4-bit caches with 6-8x less drift. **Not shown:** better than fixed 4 bits live, or than our INT4 (missing from the run). It missed its quality mark in one of three phases of a short run.
+- **The server finds its own memory setting from a quality limit: `ECHOKV_AUTO=1`** (`tuner.py`; guide in docs/ECHOKV_VLLM_PLUGIN.md, numbers in RESULTS.md, first results section, 2026-12-29). Works on an H100: 1.31x stock, KL x 1000 1.5. **Do not claim** that it
+  beats a fixed setting (4 bits live: the same speed, 14% more drift; our INT4: 4% faster) or keeps its limit in every phase (22% over in one of three; too few checks). It holds on average.
+- **vLLM's FP8 is the rival to beat** (2026-12-29): one flag, 1.39x stock with 1K prompts, as fast as our INT4 (1.37x), 2x the tokens, KL x 1000 6.6. Not compared with long prompts or on answers yet. vLLM's INT4 loses 3.3 points of GSM8K and 2 of 96 facts.
+- **Structured output cannot be checked:** vLLM records log-probabilities after the grammar mask, so every such check failed and drove the bits to 8 (`Checker.arrived` skips them).
 - **Raising the bits means taking blocks away from a full server.** `Capacity.step` must keep new requests off both the blocks being collected and what running requests will need, or it never finishes (H100, 2026-12-28).
 - **vLLM 0.32 has 4-bit caches built in** (`--kv-cache-dtype int4_per_token_head`, `turboquant_4bit_nc`). Compare with them, users will.
 - **INT4 + CPU memory is the recommended setting, live 3.5 bits the option** (H100, 2026-12-28, RESULTS.md first results section). Of 40 dropped documents INT4 kept 88% / 95% with 12 / 16 GiB, 3.5 live 60% / 80%

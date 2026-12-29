@@ -44,6 +44,8 @@ def child(args) -> None:
         kw["gpu_memory_utilization"] = float(os.environ.get("ECHOKV_GPU_UTIL", "0.7"))
     if os.environ.get("ECHOKV_ENABLE") == "1" and torch.cuda.is_available():
         kw["attention_config"] = {"backend": "CUSTOM"}
+    if "BENCH_KV_DTYPE" in os.environ:  # vLLM's own compressed caches
+        kw["kv_cache_dtype"] = os.environ["BENCH_KV_DTYPE"]
     llm = LLM(**kw)
     cfg = llm.llm_engine.vllm_config.cache_config
     rng = random.Random(0)

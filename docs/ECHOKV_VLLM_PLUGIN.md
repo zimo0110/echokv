@@ -31,6 +31,8 @@ vLLM's attention backend by itself; if you choose another one, the server refuse
 
 **What it promises.** On average over many checks, at most 10% of the requests drift more than the limit. Not more than that:
 
+- **Not for every few hundred requests.** In the longest test one of three phases had 22%: at 2% checks, 800 requests are 16 checks. `ECHOKV_CHECK_RATE=0.05` with `ECHOKV_CHECK_LIMIT=0.0015` stayed below 12% in all three, for 5% of the speed.
+
 - **Drift is closeness to the original model, not correctness.** 0.002 nats per token is a bit stricter than INT4 (most articles drift more at INT4, about a tenth at live 3.5 bits; Llama-3.1-8B). A single lost
   fact can stay below it, which is why the bits do not go below what the model's calibration vouches for (3.5; 4 without a table) unless you set `ECHOKV_MEM_BITS`.
 - **It learns after the fact.** When easy work turns into hard work, a few hundred requests are served with too few bits first, at the least those already running.

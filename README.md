@@ -4,7 +4,7 @@ EchoKV makes the memory an LLM uses for past tokens (the KV cache) smaller, so a
 requests at once. It is a plugin for stock vLLM 0.32.0 (`echokv_vllm/`, no fork). INT4 treats the whole cache
 alike; EchoKV gives every 64-token block of every layer INT8, INT4 or INT2, by how much the output depends on it.
 
-## Where it stands (2026-12-28)
+## Where it stands (2026-12-29)
 
 At 3.5 bits on average with live scores, one H100, the same cache memory for every column:
 
@@ -20,15 +20,21 @@ At 3.5 bits on average with live scores, one H100, the same cache memory for eve
 | drift from the full-precision model (KL x 1000) | 0 | 3.11 | **2.22** |
 | facts found in 8K prompts, both models | 96/96 | 96/96 | 96/96 |
 
-**New: a server that sets its own bits.** `ECHOKV_ENABLE=1 ECHOKV_AUTO=1 ECHOKV_HOST_GIB=16 vllm serve MODEL --block-size 64`. It checks a few percent of its requests against full precision and uses more bits when they
-drift too far, fewer when they do not ([guide](docs/ECHOKV_VLLM_PLUGIN.md#a-server-that-sets-its-own-bits)). One H100, Llama-3.1-8B, the same 8 GiB of cache, 1K prompts:
+**Against what vLLM has built in** (2026-12-29, one H100, Llama-3.1-8B, the same 8 GiB of cache, 1K prompts; [details](RESULTS.md)):
 
-| | stock vLLM | vLLM's INT4 | vLLM's TurboQuant 4-bit | **EchoKV auto** |
-|---|---:|---:|---:|---:|
-| tokens per second | 1x | 1.10x | 0.70x | **1.32x** |
-| drift from the full-precision model (KL x 1000) | 0 | 12.6 | 10.5 | **1.6** |
+| | stock | vLLM FP8 | vLLM INT4 | **EchoKV INT4** | **EchoKV auto** |
+|---|---:|---:|---:|---:|---:|
+| tokens the cache holds | 1x | 2x | 3.8x | 3x | 3x |
+| speed | 1x | 1.39x | 1.10x | 1.37x | 1.31x |
+| drift from the original model (KL x 1000) | 0 | 6.6 | 12.6 | 3.1 | **1.5** |
+| right answers, 1,319 math questions | 78.8% | - | 75.6% | 78.2% | 77.9% |
 
-It is young: one model, two runs, and these numbers are from the first, before a fix that lets it raise the bits under full load. It held its quality limit in two of three phases of the last run, and a fixed 4-bit EchoKV was about as good in the first ([details](RESULTS.md)). For a setting with more testing behind it:
+The columns come from four sessions, each measured against stock; FP8 from a shorter run. In short: EchoKV stays closest to the original model and holds more than FP8, but with short prompts FP8 is as fast. Long prompts, where the extra room should
+count, have not been compared with FP8 yet. If your cache is not full, you need none of this.
+
+**A server that sets its own bits:** `ECHOKV_ENABLE=1 ECHOKV_AUTO=1 ECHOKV_HOST_GIB=16 vllm serve MODEL --block-size 64`. It checks a few percent of its requests against full precision and uses more bits when they
+drift too far, fewer when they do not ([guide](docs/ECHOKV_VLLM_PLUGIN.md#a-server-that-sets-its-own-bits)). **Experimental:** it is about as good as a fixed 4 bits live, not better, and kept its limit on average but not in every phase of the test.
+It spares you from finding the setting, and says so when a limit cannot be held. JSON and other structured output is not checked. For a setting with more testing behind it:
 
 **INT4 and a prefix cache in CPU memory:** `ECHOKV_ENABLE=1 ECHOKV_FIXED_BITS=4 ECHOKV_HOST_GIB=16` (GiB per GPU; more keeps more documents). It works for any supported model without
 calibration: 3.2x the tokens of stock vLLM on the GPU, and second questions about documents the GPU had dropped were answered in 2.5 s instead of 9.1 s (40 documents of 8K tokens, Llama-3.1-8B, one H100, two sessions).
@@ -56,7 +62,7 @@ accuracy claim did not hold up when repeated. Use the documents below instead.
 | [docs/NEXT_RUNS.md](docs/NEXT_RUNS.md) | what to run next on Modal, with commands and prices |
 | [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md) | the design and its limitations |
 | [CLAUDE.md](CLAUDE.md) | status, what was tried and failed, rules the code depends on |
-| [LOGS/](LOGS/) | work log per session; the latest is `session_20261228_29.md` |
+| [LOGS/](LOGS/) | work log per session; the latest is `session_20261229_30.md` |
 
 ## Run the GPU validation
 

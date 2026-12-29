@@ -22,20 +22,31 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Running: does auto beat fixed settings, and are its answers still right? (2026-12-29, at most $4.75)
+## Next: does the extra room beat FP8? (about $5, one hour; not approved yet)
 
-The first run of `ECHOKV_AUTO` found a bug, the second was too short to show where the fixed version settles, and plain INT4 is missing from both (RESULTS.md, first results section).
+vLLM's FP8 cache is one flag, as fast as EchoKV INT4 with 1K prompts, and holds 2x (RESULTS.md, first results section). EchoKV holds 3x and drifts less. That has to show as speed where memory is short, or as better answers.
 
 ```
-modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup auto tasks" --hours 0.98 \
-  --settings "STEP_LIMIT=42m; AUTO=stock echokv-int4 echokv-auto echokv-auto-low echokv-4bit-live-auto; AUTO_ARGS=--requests 800; TASKS=echokv-auto vllm-int4; TASK_ARGS=--gsm8k 1319 --retrieval 48 --passages 0"
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup out8k tasks" --hours 1.0 \
+  --settings "STEP_LIMIT=35m; CONFIGS=stock vllm-fp8 echokv-int4 echokv-4bit-live-auto; TASKS=stock vllm-fp8 echokv-int4 echokv-4bit-live-auto; TASK_ARGS=--gsm8k 1319 --retrieval 48 --passages 32"
 ```
 
-Marks set before the run:
+- **EchoKV makes sense for speed:** at 8K prompts at least 10% faster than FP8.
+- **For quality:** FP8 loses GSM8K answers or facts against stock where EchoKV does not.
+- **Neither:** say so, and offer the live quality check, which works on any vLLM cache, as the product.
 
-- **Keeps its promise:** in the second half of every phase at most 15% of the requests over the limit: `auto` over 0.002, `auto-low` over 0.0015.
-- **Worth it for speed:** at least the speed of the fixed setting (INT4 or 4 bits live) that keeps the same limit. If a fixed setting keeps it at the same speed, auto is a safety net, not a speed gain, and we say so.
-- **Right answers:** all 1,319 GSM8K questions with a full cache: no significant loss against stock on the same questions (paired test; stock 78.8% and INT4 78.2% are from `20261227_230655/`), and 96 of 96 facts found.
+After that: a 30B+ model, a newer vLLM (0.36 is out, we support 0.32), normal cache sizes.
+
+**To build for auto, if it stays:** check more right after a failure instead of only once the bits have moved; one setting per kind of request.
+
+## Done: does auto beat fixed settings, and are its answers still right? (2026-12-29, $4.59 with the FP8 run)
+
+`20261229_013111/` and `20261229_022144/`; results in RESULTS.md, first results section. Command: `--steps "setup auto tasks" --hours 0.98`, `AUTO=stock echokv-int4 echokv-auto echokv-auto-low echokv-4bit-live-auto; AUTO_ARGS=--requests 800; TASKS=echokv-auto vllm-int4; TASK_ARGS=--gsm8k 1319 --retrieval 48 --passages 0`.
+The marks, set before the run:
+
+- **Keeps its promise** (at most 15% over the limit in the second half of every phase): `auto-low` yes, `auto` **no** (15.3%, 9.8%, 22.0%).
+- **Worth it for speed** (at least the speed of the fixed setting that keeps the same limit): **undecided**, neither INT4 nor 4 bits live keeps either limit. Auto is as fast as 4 bits live and 4% slower than INT4.
+- **Right answers** (no significant GSM8K loss against stock, 96 of 96 facts): yes. vLLM's INT4 fails both.
 
 ## Decisions
 

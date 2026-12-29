@@ -165,7 +165,7 @@ def rows(name: str, r: dict, limit: float) -> list[dict]:
         a, b = np.quantile(ended[mine], (0.1, 0.9))
         inside = (ended > a) & (ended <= b)
         bits = [t["bits"] for t in r["track"] if "bits" in t and a <= t["time"] <= b]
-        late = [t.get("bits_in_force", t["bits"]) for t in r["track"] if "bits" in t and ended[half].min() <= t["time"] <= ended[half].max()]
+        late = [t.get("real_bits", t["bits"]) for t in r["track"] if "bits" in t and ended[half].min() <= t["time"] <= ended[half].max()]
         out.append({"phase": title, "over_all": None if kl is None else float((kl[mine] > limit).mean()),
                     "over": None if kl is None else float((kl[half] > limit).mean()), "kl": None if kl is None else float(kl[half].mean()),
                     "interval": None if kl is None else interval(kl[half] > limit), "first": None if kl is None else float((kl[mine[:100]] > limit).mean()),
@@ -178,7 +178,8 @@ def report(results: dict) -> str:
     n = len(next(r for r in results.values() if "phase" in r)["phase"]) // len(PHASES)
     pct = lambda x: "" if x is None else f"{x:.0%}"  # noqa: E731
     fine = {k: r for k, r in results.items() if "error" not in r}
-    out = [f"{n} requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest).", "",
+    out = [f"{n} requests per kind of work. KV tokens: what the cache holds (for EchoKV with changing bits: at the lowest). "
+           "Bits: what running requests really have.", "",
            "| config | KV tokens | " + " | ".join(f"{p}: tokens/s, bits, drift x 1000" for p in PHASES) + " | all requests, s | preempted |",
            "|---|---:|" + "---:|" * (len(PHASES) + 2)]
     for name, r in results.items():

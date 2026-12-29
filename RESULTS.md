@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-12-28.
+Last updated: 2026-12-29.
 
 ## TL;DR
 
@@ -48,7 +48,65 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
-## A server that sets its own bits (2026-12-28, one H100, Llama-3.1-8B)
+## Does EchoKV make sense? Against fixed settings and vLLM's own caches (2026-12-29, one H100, Llama-3.1-8B)
+
+**It works, and it stays closest to the original model. It is not the fastest way to save memory with short prompts, and automatic is about as good as a fixed setting chosen well, not better.**
+
+8 GiB of cache for everybody, more clients than it holds, 1K in / 512 out on average, the kind of work changes twice. Drift is measured on every request against stock vLLM; `evaluation/serving/echokv_auto_bench.py`.
+
+| | tokens it holds | speed vs stock | drift, KL x 1000 | GSM8K, 1,319 questions | facts found |
+|---|---:|---:|---:|---:|---:|
+| stock vLLM | 65,536 | 1x | 0 | 78.8% (a) | 96/96 (a) |
+| vLLM FP8 (b) | 131,072 | **1.39x** | 6.6 | not measured | not measured |
+| vLLM INT4 (c) | 246,720 | 1.10x | 12.6 | **75.6%** | **94/96** |
+| EchoKV INT4 | 195,072 | **1.37x** | 3.1 | 78.2% (a) | 96/96 (a) |
+| EchoKV 4 bits live, fixed | 195,072 | 1.31x | 1.7 | - | - |
+| **EchoKV auto, as a user starts it** (limit 0.002) | 195,072 at 4 bits, 216,704 at 3.5 | 1.31x | **1.5** | 77.9% | 96/96 |
+| EchoKV auto, limit 0.0015, 5% checks | 195,072 at 4 bits | 1.24x | **1.1** | - | - |
+
+Main run `20261229_013111/`, commit `8b57f83`, 800 requests per phase, 256 clients. Speed is all tokens over the whole time, against stock in the same session. (a) From `20261227_230655/`, the same questions and prompts.
+(b) `20261229_022144/`, a short run of its own: 260 requests per phase, 160 clients, where auto with limit 0.0015 had 1.19x (`20261228_231926/`). FP8 as vLLM offers it, without calibrated scales. (c) Speed and drift from `20261228_220907/`.
+One run per number. The numbers were recomputed from the raw data by an independent reviewer.
+
+- **vLLM's INT4 gives measurably worse answers:** 109 questions lost and 66 gained against stock (-3.3 points, p = 0.001), 43 wrong answers more, and two facts lost. For auto no significant loss was found (38 lost, 25 gained, -1.0 point, p = 0.13;
+  a loss of up to 2 points is not excluded). Auto spent most of that test at its lowest setting, 3.5 bits, so it says little about the self-tuning.
+- **vLLM's FP8 is the rival to beat, and had never been measured here.** At these short prompts it is as fast as the fastest EchoKV setting, holds a third less and drifts twice as much as EchoKV INT4, four times as much as auto.
+  Whether that drift costs answers is not measured. More room should matter more with long prompts: not measured against FP8 either.
+- **EchoKV INT4 is faster than auto** (4.4%) with twice the drift, and no loss of answers that these tests can see.
+
+### Does auto keep its promise?
+
+At most 10% of the requests over the limit; marks set before the run (docs/NEXT_RUNS.md): at most 15% in the second half of every phase.
+
+| share over the limit, second half of each phase (90% interval) | articles | math and chat | articles again | mark |
+|---|---:|---:|---:|---|
+| auto, limit 0.002 | 15.3% (10-20) | 9.8% (8-12) | **22.0%** (16-28) | **missed** |
+| auto, limit 0.0015, 5% checks | 11.8% (8-16) | 7.5% (6-9) | 8.2% (6-11) | kept |
+| 4 bits live, against 0.002 / 0.0015 | 25% / 70% | 15% / 47% | 19% / 58% | |
+| EchoKV INT4, against 0.002 / 0.0015 | 97% / 100% | 96% / 100% | 96% / 100% | |
+
+- **Over the whole run** auto had 14.4% over 0.002 and the stricter one 13.4% over 0.0015. Without the fix below it was 28-36%.
+- **The miss is mostly too few checks:** 17 in the last phase, one of which failed, where the truth was 21%. The reviewer's simulation of the rule gives 8-10% per phase on average, but all three phases within 15% in only about 62% of runs.
+  So the promise holds on average over many checks, not for every few hundred requests.
+- **It is right about what it measures:** 99% of the verdicts agree with stock.
+- **It swings and lags:** between 3.8 and 4.9 bits; a verdict comes a median 31 s after the request; 41-53% of the time a change was still being carried out.
+- **Against fixed 4 bits live:** the same speed and 12% less drift, because running requests had slightly more bits (4.17 against 4.04 on average). A fixed 4.2-4.5 bits would probably do as well (estimate, not run). What auto adds is not having to
+  know that number, and a warning when the limit cannot be held.
+
+### What the reviews found
+
+- **Every check of a JSON-schema or choice request failed** (fixed, commit `98f9533`). vLLM records log-probabilities after the grammar has ruled out tokens, so the check compared two different things. With 12% of such traffic a simulated server climbed
+  to 7.6 bits for nothing; a real one went from 4 to 8 on JSON alone. These requests are no longer checked, so quality there is not watched. The runs above contain none.
+- Also fixed: an infinite result broke `GET /echokv`; clients could buy checks (a full prefill each) for nearly free requests; unlimited task names made the state slow. These fixes were tested in real vLLM on a laptop, not on the H100.
+- **Known, not fixed:** while the bits go up, one very long answer can keep some blocks out of use until it ends.
+- **Changing bits while serving is no longer unique:** Downshift ([arXiv 2612.18060](https://arxiv.org/abs/2612.18060), December 2026) does it on vLLM 0.26 when memory or time runs short. We found no system that checks live requests against full
+  precision and adjusts to that. vLLM calls FP8 [the best default](https://vllm.ai/blog/2026-05-11-turboquant).
+
+**Not shown:** other models or GPUs, normal cache sizes, prefix caching with auto, FP8 with long prompts, days of running.
+
+## A server that sets its own bits: the first two runs (2026-12-28, one H100, Llama-3.1-8B)
+
+Superseded by the section above, except for the comparison with vLLM's 4-bit caches.
 
 `ECHOKV_ENABLE=1 ECHOKV_AUTO=1`: the server checks some requests against full precision and moves its own memory setting. `evaluation/serving/echokv_auto_bench.py`: more clients than the 8 GiB cache holds, 1K in / 512 out on average,
 articles, then worked math and chats, then other articles. The answers are the texts' real continuations, and the drift of **every** request is measured against stock vLLM, which the server knows nothing about.

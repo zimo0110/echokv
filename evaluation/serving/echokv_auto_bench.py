@@ -75,9 +75,7 @@ def child(args) -> None:
     echokv = os.environ.get("ECHOKV_ENABLE") == "1"
     kw = {}
     if torch.cuda.is_available():
-        kw["gpu_memory_utilization"] = float(os.environ.get("ECHOKV_GPU_UTIL", "0.7"))
-        if echokv:
-            kw["attention_config"] = {"backend": "CUSTOM"}
+        kw["gpu_memory_utilization"] = float(os.environ.get("ECHOKV_GPU_UTIL", "0.7"))  # the backend: plugin.py chooses it
     with open(args.jobs) as f:
         jobs = json.load(f)
     if "BENCH_KV_DTYPE" in os.environ:  # vLLM's own compressed caches
@@ -146,7 +144,7 @@ def table(flat, tokens) -> tuple[np.ndarray, np.ndarray]:
 def drifts(ref, new, sizes) -> list[float]:
     from echokv_vllm.check import drift
 
-    kl = drift(ref, new)[0]
+    kl = np.concatenate([drift(*(tuple(x[i : i + 50_000] for x in side) for side in (ref, new)))[0] for i in range(0, sum(sizes), 50_000)])
     return [float(x.mean()) for x in np.split(kl, np.cumsum(sizes)[:-1])]
 
 
@@ -215,7 +213,7 @@ def main() -> None:
     p.add_argument("--dtype", default="bfloat16")
     p.add_argument("--kv-cache-gib", type=float, default=8)
     p.add_argument("--configs", nargs="+", default=["stock", "echokv-int4", "echokv-3.5bit-live-auto", "echokv-4bit-live-auto", "echokv-auto-low", "echokv-auto"])
-    p.add_argument("--requests", type=int, default=700, help="per phase")
+    p.add_argument("--requests", type=int, default=600, help="per phase")
     p.add_argument("--clients", type=int, default=256)
     p.add_argument("--context", type=int, default=1024, help="tokens per prompt, on average (half to one and a half times)")
     p.add_argument("--answer", type=int, default=512, help="tokens per answer, likewise")

@@ -162,3 +162,42 @@ def test_bits_set_by_hand_stay(monkeypatch):
     serve()
     state = engine._engine_state(core)
     assert not state["tuner"]["held"] and state["capacity"]["bits"] > 3.5 and state["tuner"]["counted"] > 0
+
+
+@pytest.mark.parametrize("answers", [(20, 60), (64, 192), (200, 300)])
+def test_a_change_completes_while_requests_keep_waiting(answers, monkeypatch):
+    """Many running requests that keep growing, and always more in line: the blocks to be taken out of use must not all go to new requests."""
+    from vllm import EngineArgs
+
+    from echokv_vllm import engine
+
+    monkeypatch.setenv("ECHOKV_CHECK_RATE", "0")
+    init = EngineArgs.__init__
+    monkeypatch.setattr(EngineArgs, "__init__", lambda self, **kw: init(self, **{**kw, "max_num_seqs": 64, "max_num_batched_tokens": 1024}))
+    srv, rng = Server(monkeypatch, blocks=500, depth=1), random.Random(0)
+    s, core, cap = srv.s, SimpleNamespace(scheduler=srv.s, model_executor=srv, request_block_hasher=None), srv.s.echokv_capacity
+
+    def serve(steps):
+        running = 0
+        for i in range(steps):
+            while len(s.waiting) < 8:
+                srv.add(base.text(rng, rng.randrange(64, 200)), rng.randrange(*answers))
+            srv.plan()
+            srv.sound()
+            srv.finish()
+            running += len(s.running)
+            if not cap.wanted and cap.limit <= cap.target and i:
+                break
+        return i, running / (i + 1)
+
+    for _ in range(3):
+        for bits in (4.7, 6, 3.6):
+            engine._set_bits(core, 3.6)
+            for _ in range(5):
+                serve(30)  # full again
+            before = len(s.running)
+            engine._set_bits(core, bits)
+            steps, running = serve(4 * answers[1])
+            # Young requests may first take back what was collected, so it can take longer than one generation of them.
+            assert steps < 2.5 * answers[1] and running > 0.5 * before, (bits, steps, running, before)
+    assert cap.preempted_by_change == 0

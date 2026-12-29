@@ -33,7 +33,7 @@ from echokv_vllm.tuner import Tuner
 logger = logging.getLogger("vllm.echokv")
 
 REMIND = 600  # seconds between warnings that the limit cannot be held
-SPARE = 4  # blocks each running request may still grow by before a block is taken out of use
+SPARE = 2  # blocks each running request may still grow by before a block is taken out of use
 
 
 class Capacity:
@@ -104,7 +104,7 @@ class Capacity:
 
     def state(self) -> dict:
         return {
-            "real_bits": self.real_bits(), "bits": self.bits, "blocks": self.n, "blocks_in_use": self.limit, "blocks_target": self.target,
+            "real_bits": self.real_bits(), "bits": self.bits, "bits_in_force": self.in_force(), "blocks": self.n, "blocks_in_use": self.limit, "blocks_target": self.target,
             "tokens": (self.limit - 1) * self.bs, "changing": bool(self.wanted), "preempted": self.preempted,
             "preempted_by_change": self.preempted_by_change,
         }
@@ -127,6 +127,7 @@ class Capacity:
         """Before vLLM puts a step together."""
         s = self.s
         need = len(s.running) + s._inflight_prefill_reserved_blocks()  # blocks running requests may ask for right now
+        grow = 0
         if self.wanted:
             free = self.pool.get_num_free_blocks()
             grow = sum(min(SPARE, max(0, -(-(r.num_prompt_tokens + r.max_tokens - r.num_tokens) // self.bs))) for r in s.running)
@@ -146,7 +147,9 @@ class Capacity:
             free = self.pool.get_num_free_blocks()
             if free < need:
                 self._give_back(max(need - free, self.n // 32), self.target)
-        self.kv.watermark_blocks = self.watermark + len(self.wanted)
+        # New requests leave alone what is being collected and what the running ones will need. Without the second part they took every
+        # block that the first line above holds back, and with many long answers the change never completed (H100, 2026-12-28).
+        self.kv.watermark_blocks = self.watermark + (len(self.wanted) + grow if self.wanted else 0)
 
     def _give_back(self, count: int, most: int) -> None:
         """Return ``count`` blocks to vLLM: first those the workers do not know of yet, then lent ones, up to ``most``."""

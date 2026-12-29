@@ -114,7 +114,7 @@ def child(args) -> None:
                 out += ask() - 1
         if echokv and now() - looked > 1:
             looked, s = now(), control.engine_state(llm)
-            track.append({"time": looked, "asked": int((asked > 0).sum()), "ended": int((ended > 0).sum()), **s["capacity"], "tuner": s["tuner"],
+            track.append({"time": looked, "asked": int((asked > 0).sum()), "ended": int((ended > 0).sum()), **(s["capacity"] or {}), "tuner": s["tuner"],
                           "checks": s["check"] and s["check"]["checks"]})
     res = {"kv_capacity_tokens": (cache.num_gpu_blocks or 0) * cache.block_size, "phase": [j[0] for j in jobs], "tokens": [len(p) + len(a) for _, p, a in jobs],
            "asked": asked.tolist(), "first": first.tolist(), "ended": ended.tolist(), "track": track}
@@ -164,8 +164,8 @@ def rows(name: str, r: dict, limit: float) -> list[dict]:
         half = mine[len(mine) // 2 :]
         a, b = np.quantile(ended[mine], (0.1, 0.9))
         inside = (ended > a) & (ended <= b)
-        bits = [t["bits"] for t in r["track"] if a <= t["time"] <= b]
-        late = [t["bits"] for t in r["track"] if ended[half].min() <= t["time"] <= ended[half].max()]
+        bits = [t["bits"] for t in r["track"] if "bits" in t and a <= t["time"] <= b]
+        late = [t["bits_in_force"] for t in r["track"] if "bits" in t and ended[half].min() <= t["time"] <= ended[half].max()]
         out.append({"phase": title, "over_all": None if kl is None else float((kl[mine] > limit).mean()),
                     "over": None if kl is None else float((kl[half] > limit).mean()), "kl": None if kl is None else float(kl[half].mean()),
                     "interval": None if kl is None else interval(kl[half] > limit), "first": None if kl is None else float((kl[mine[:100]] > limit).mean()),
@@ -187,7 +187,7 @@ def report(results: dict) -> str:
             continue
         cells = [f"{x['tokens_s']:,.0f}, {'-' if x['bits'] is None else format(x['bits'], '.2f')}, {'-' if x['kl'] is None else format(x['kl'] * 1e3, '.2f')}"
                  for x in rows(name, r, 1)]
-        out.append(f"| {name} | {r['kv_capacity_tokens']:,} | " + " | ".join(cells) + f" | {max(r['ended']):.0f} | {r['track'][-1]['preempted'] if r['track'] else ''} |")
+        out.append(f"| {name} | {r['kv_capacity_tokens']:,} | " + " | ".join(cells) + f" | {max(r['ended']):.0f} | {r['track'][-1].get('preempted', '') if r['track'] else ''} |")
     for limit in LIMITS:
         out += ["", f"Requests that drift more than {limit:g} nats per token: second half of each phase (90% interval), and the first 100 requests after the change", "",
                 "| config | " + " | ".join(PHASES) + f" | at most {KEPT:.0%} everywhere |", "|---|" + "---:|" * (len(PHASES) + 1)]

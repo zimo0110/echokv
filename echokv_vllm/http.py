@@ -16,6 +16,7 @@ from echokv_vllm import control
 
 METRICS = {  # name: (help, where in engine_state)
     "bits": ("Average bits per cached value asked for", ("capacity", "bits")),
+    "bits_in_force": ("The same for the blocks in use now: a change completes as requests finish", ("capacity", "bits_in_force")),
     "real_bits": ("Average bits per value that running requests have", ("capacity", "real_bits")),
     "cache_tokens": ("Tokens the KV cache holds at this setting", ("capacity", "tokens")),
     "preempted_total": ("Requests preempted since the start", ("capacity", "preempted")),

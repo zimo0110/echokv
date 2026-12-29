@@ -34,6 +34,9 @@ CONFIGS = {
     # The same as live-auto, with copies of what blocks give up in the CPU's memory (spare.py).
     **{f"echokv-{b}bit-live-auto-spare": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": b, "ECHOKV_SCORES": "auto", "ECHOKV_LIVE": "1", "ECHOKV_HOST_GIB": "12"}
        for b in ("3", "3.5")},
+    # The server sets its own bits (tuner.py): with the default quality limit, and with half of it.
+    "echokv-auto": {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1"},
+    "echokv-auto-tight": {"ECHOKV_ENABLE": "1", "ECHOKV_AUTO": "1", "ECHOKV_CHECK_LIMIT": "0.0015"},
     # What a prefix cache in the CPU's memory is worth without the rest: INT4 everywhere, and stock vLLM with its own offloading.
     "echokv-int4-spare": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4", "ECHOKV_HOST_GIB": "12"},
     "echokv-int4-spare16": {"ECHOKV_ENABLE": "1", "ECHOKV_MEM_BITS": "4", "ECHOKV_FIXED_BITS": "4", "ECHOKV_HOST_GIB": "16"},

@@ -38,6 +38,8 @@
 #             (AGAIN: configs). Not in the default steps
 #   drop      40 documents of 8K, more than the GPU holds, each asked about again: what it is worth to keep dropped
 #             blocks in the CPU's memory (DROP: configs). Not in the default steps                 ~2 min per config
+#   auto      ECHOKV_AUTO: the work changes twice while the server runs; drift of every request against stock, bits and
+#             throughput per phase (AUTO: configs, AUTO_ARGS: sizes). Not in the default steps            ~6 min per config
 #   out1k_kept   out1k with prefix caching on, so that every block vLLM drops is copied out for nothing (KEPT: configs)
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k, out32k and
@@ -62,6 +64,7 @@ read -ra PRESSURE <<< "${PRESSURE:-stock echokv-int4 echokv-shrink-mem6}"
 read -ra TASKS <<< "${TASKS:-stock echokv-int4 echokv-4bit echokv-3bit}"
 read -ra AGAIN <<< "${AGAIN:-stock echokv-int4 echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra DROP <<< "${DROP:-stock stock-offload echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto-spare}"
+read -ra AUTO <<< "${AUTO:-stock echokv-int4 echokv-3bit-live-auto echokv-auto echokv-auto-tight}"
 read -ra KEPT <<< "${KEPT:-echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
@@ -138,13 +141,13 @@ e2e_tests() {  # separate small engines side by side; correctness only, nothing 
   return $ok
 }
 tune_tests() {  # changing the bits while running, and live checks: one small engine at a time in each
-  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks spare_again spare_room spare_drop spare_drop_mp) ok=0 i
+  local pids=() names=(bits_up bits_down bits_cached check_agrees check_hidden check_chunks spare_again spare_room spare_drop spare_drop_mp finds_bits) ok=0 i
   local tests=('test_capacity_changes_while_running[path0]' 'test_capacity_changes_while_running[path1]'
     test_bits_change_with_prefix_caching test_check_agrees_with_the_quality_benchmark test_checks_change_nothing_for_clients test_a_check_in_several_chunks
     test_a_cached_document_is_as_good_as_new_when_it_is_read_again test_running_requests_recover_when_others_finish
-    'test_documents_come_back_after_vllm_dropped_them[0]' 'test_documents_come_back_after_vllm_dropped_them[1]')
+    'test_documents_come_back_after_vllm_dropped_them[0]' 'test_documents_come_back_after_vllm_dropped_them[1]' test_the_server_finds_its_own_setting)
   for i in "${!tests[@]}"; do
-    local file=test_self_tuning; [[ ${names[$i]} == spare_* ]] && file=test_spare
+    local file=test_self_tuning; [[ ${names[$i]} == spare_* ]] && file=test_spare; [[ ${names[$i]} == finds_* ]] && file=test_tuner
     ECHOKV_GPU_UTIL=0.1 "${LIMIT[@]}" $PY -m pytest -q -s -m slow "tests/echokv_vllm/$file.py::${tests[$i]}" \
       > "$OUT/tune_${names[$i]}.txt" 2>&1 & pids+=($!)
   done
@@ -179,6 +182,9 @@ want shrink && run shrink $PY evaluation/serving/echokv_mixed_bench.py --shapes 
 
 want profile && run profile $PY evaluation/serving/echokv_profile.py --model "$MODEL" --kv-cache-gib "$KV" \
   --num-prompts 64 --input-len 1024 --output-len 128 --configs "${CONFIGS[@]}" --out "$OUT/profile.json"
+
+want auto && run auto env ECHOKV_GPU_UTIL=0.8 $PY evaluation/serving/echokv_auto_bench.py --model "$MODEL" --kv-cache-gib "$KV" \
+  --configs "${AUTO[@]}" ${AUTO_ARGS:-} --out "$OUT/auto.json"
 
 want drop && run drop $PY evaluation/serving/echokv_again.py --drop --docs 40 --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${DROP[@]}" --out "$OUT/drop.json"

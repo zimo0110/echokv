@@ -291,6 +291,8 @@ output token and on short prompts**. Median end-to-end time at 16 users is also 
 | `echokv_vllm/pool.py`, `scores.py` | the chunk pool all layers share, which blocks give up precision, what each block is worth |
 | `echokv_vllm/engine.py` | hooks in vLLM's scheduler and engine core: which blocks are in use, sending checks, messages to the workers |
 | `echokv_vllm/capacity.py`, `check.py` | pages of unused blocks lent to the pool and back; quality of served requests against full precision |
+| `echokv_vllm/tuner.py` | `ECHOKV_AUTO`: the rule by which the checks' results move the bits |
+| `echokv_vllm/plugin.py`, `http.py` | what must be set before vLLM starts (backend, lowest bits, version check); state, metrics and pinning over HTTP |
 | `echokv_vllm/spare.py` | copies on the host of what blocks give up and of blocks vLLM drops, and writing them back |
 | `echokv_vllm/host_tier.py` | the scheduler's side of the latter: which dropped prefixes the host still has |
 | `echokv_vllm/write_plan.py` | host-side plan of each step's writes, shared by all layers |

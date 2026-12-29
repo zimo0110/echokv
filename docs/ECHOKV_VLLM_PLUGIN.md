@@ -11,21 +11,55 @@ memory.
 
 ```bash
 pip install vllm==0.32.0
-pip install -e .                       # registers the vllm.general_plugins entry point
-export ECHOKV_ENABLE=1 VLLM_ALLOW_INSECURE_SERIALIZATION=1
+pip install -e .                       # registers the plugin; other vLLM versions are refused
+
+# a server that finds its own setting (next section), with 16 GiB of CPU memory to bring precision back
+ECHOKV_ENABLE=1 ECHOKV_AUTO=1 ECHOKV_HOST_GIB=16 vllm serve meta-llama/Llama-3.1-8B-Instruct --block-size 64
 ```
 
-```python
-from vllm import LLM
-llm = LLM(model="meta-llama/Llama-3.1-8B-Instruct",
-          attention_config={"backend": "CUSTOM"},   # CUDA; on CPU the plugin takes the CPU_ATTN slot
-          block_size=64)                            # any multiple of 32
+In Python, set the same variables before `LLM(model=..., block_size=64)`. The block size is any multiple of 32; everything was measured with 64. EchoKV becomes
+vLLM's attention backend by itself; if you choose another one, the server refuses to start. `VLLM_ALLOW_INSECURE_SERIALIZATION=1` is only needed for the functions of
+`control.py` that take a model. With Ray, pass the `ECHOKV_*` variables on to the workers: `VLLM_RAY_EXTRA_ENV_VAR_PREFIXES_TO_COPY=ECHOKV_`.
+
+### A server that sets its own bits
+
+`ECHOKV_AUTO=1`. You choose how far answers may drift from the original model; the server chooses the memory.
+
+1. It starts at INT4's memory and checks 2% of the requests against full precision ("Watching quality"), 10% while it is still searching.
+2. A check that drifted more than `ECHOKV_CHECK_LIMIT` raises the average by 0.225 bits, one that did not lowers it by 0.025. That comes to rest where one check in ten fails (`tuner.py`).
+3. More bits mean that fewer tokens fit, fewer mean more. Nobody is preempted for it. Which layers and blocks get INT8, INT4 or INT2 is decided per block as before, by price.
+
+**What it promises.** On average over many checks, at most 10% of the requests drift more than the limit. Not more than that:
+
+- **Drift is closeness to the original model, not correctness.** 0.002 nats per token is a bit stricter than INT4 (most articles drift more at INT4, about a tenth at live 3.5 bits; Llama-3.1-8B). A single lost
+  fact can stay below it, which is why the bits do not go below what the model's calibration vouches for (3.5; 4 without a table) unless you set `ECHOKV_MEM_BITS`.
+- **It learns after the fact.** When easy work turns into hard work, a few hundred requests are served with too few bits first, at the least those already running.
+- **One setting for everybody.** If 8% of the traffic is much harder than the rest, all of it may drift too far while the total still says 8%. `echokv_task` shows the drift by kind.
+- **Not checked, so not covered:** requests with images, prompt embeddings or LoRA adapters, and those that ask for `logprob_token_ids` (`skipped` counts them). Checks that a client asked for are reported but do not move the bits.
+
+**What it costs.** A check is one prefill of prompt and answer, ahead of waiting requests and without the prefix cache. At 2% that is little, but with long cached prompts it can be a large part of all prefill work:
+lower `ECHOKV_CHECK_RATE` there.
+
+**Watching and steering it.** The log says when the bits change, every 20 checks how they went, and every 10 minutes if the limit cannot be held. With
+`VLLM_PLUGINS=echokv,echokv_http` the server also answers (`http.py`; keep these routes off the public network):
+
+```bash
+curl localhost:8000/echokv                                  # everything, as JSON
+curl localhost:8000/echokv/metrics                          # for Prometheus: bits, drift, share over the limit, echokv_limit_unreachable
+curl -X POST localhost:8000/echokv/bits -d '{"bits": 6}'     # pin a setting: safe and small, while you look into something
+curl -X POST localhost:8000/echokv/bits -d '{"bits": null}'  # back to automatic
 ```
+
+Turning EchoKV off needs a restart without `ECHOKV_ENABLE`. vLLM's own `kv_cache_usage` counts blocks that are held back as used.
+
+**Tested:** one GPU, `LLM` and `vllm serve`. **Not tested with ECHOKV_AUTO:** several GPUs per model, mixture-of-experts models, quantized weights.
 
 All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `ECHOKV_AUTO` | 0 | 1: the server moves the bits itself, see above. Changes the defaults below: `ECHOKV_MEM_BITS` (now the lowest setting) to what the calibration vouches for, `ECHOKV_START_BITS` to 4, `ECHOKV_SCORES` to `auto` with `ECHOKV_LIVE=1`, `ECHOKV_CHECK_RATE` to 0.02. |
+| `ECHOKV_AUTO_SHARE` | 0.1 | Share of requests that may drift more than the limit. |
 | `ECHOKV_MEM_BITS` | 4 | Memory budget in bits/element, any number from 2 to 8, averaged over the whole cache. vLLM sizes the cache for it. |
 | `ECHOKV_SCORES` | unset for budgets 2, 4, 6, 8; else `generic` | Choose tiers per block, by price, from this table: `auto` (the shipped table named like the model), `llama-3.1-8b-instruct`, `qwen3-8b`, `generic` or a path. Replaces the controller. |
 | `ECHOKV_LIVE` | 0 | 1: correct that table block by block with what each prompt's last queries read. Needs a calibrated table, not `generic`. |
@@ -33,7 +67,7 @@ All settings are `ECHOKV_*` environment variables (`echokv_vllm/config.py`):
 | `ECHOKV_HOST_GIB` | 0 | CPU memory per GPU for copies, and for prefixes that vLLM drops. Needs `ECHOKV_SCORES` or `ECHOKV_FIXED_BITS`. See "Precision that comes back". |
 | `ECHOKV_START_BITS` | `ECHOKV_MEM_BITS` | Average bits to start with, up to 8. `ECHOKV_MEM_BITS` is then the lowest setting, `control.set_bits(llm, bits)` moves between it and 8 while the server runs. |
 | `ECHOKV_CHECK_RATE` | unset | Share of requests whose quality is checked against full precision, e.g. 0.01. See "Watching quality". |
-| `ECHOKV_CHECK_LIMIT` | 0.003 | Drift a request may have, KL in nats per token. Counted in the results; nothing acts on it yet. |
+| `ECHOKV_CHECK_LIMIT` | 0.002 | Drift a request may have, KL in nats per token. With `ECHOKV_AUTO=1` the bits follow it, otherwise it is only counted. |
 | `ECHOKV_CHECK_LOG` | unset | File for the result of every check. |
 | `ECHOKV_TAU0` | 0.01 | Per-layer canary KL budget: the quality/memory knob. |
 | `ECHOKV_FIXED_BITS` | unset | Pin every layer to one tier, with the controller off (static baselines). |
@@ -63,7 +97,7 @@ control.engine_state(llm)["capacity"]   # blocks in use, whether the change is c
 ```
 
 vLLM has as many blocks as the lowest setting allows. For more bits, the ones with the highest ids are taken out of use as they become free, and their pages serve the others as
-pool memory (`capacity.py`). Details and limits: [SELF_TUNING.md](SELF_TUNING.md), step 2.
+pool memory (`capacity.py`). With `ECHOKV_AUTO=1` a setting made this way stays until `control.set_bits(llm, None)`. Details and limits: [SELF_TUNING.md](SELF_TUNING.md), step 2.
 
 ### Precision that comes back
 
@@ -374,6 +408,8 @@ slot-mapping shim argument names).
   prefill attention with "own group exact" semantics, merging two partial
   attentions by log-sum-exp.
 * **Precision given up is gone unless `ECHOKV_HOST_GIB` is set**, and a block that opened at INT2 has no better copy.
+* **EchoKV needs GPU memory outside vLLM's cache:** a full-precision buffer for the open 32-token groups, about 2 MiB per `max_num_seqs` for Llama-3.1-8B. That is 2 GiB at vLLM's default of 1,024; set
+  `--max-num-seqs` to what you need. All benchmarks here take it off EchoKV's share.
 * **Only full blocks shrink.** The last, partly filled block of a finished
   request keeps its chunks until vLLM reuses it. That only matters in tiny
   caches.

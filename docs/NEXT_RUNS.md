@@ -22,22 +22,41 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Next: does the extra room beat FP8? (about $5, one hour; not approved yet)
+## Next: is EchoKV worth using, and is there work that needs more than 4 bits? (planned 2026-12-30, not approved yet)
 
-vLLM's FP8 cache is one flag, as fast as EchoKV INT4 with 1K prompts, and holds 2x (RESULTS.md, first results section). EchoKV holds 3x and drifts less. That has to show as speed where memory is short, or as better answers.
+Two questions decide what the product is. Both compare stock vLLM, vLLM's FP8 (one flag) and EchoKV INT4. Auto is not in these runs: it only makes sense if question 2 is a yes.
+Expected about **$4.40** for both. The time limits cap the bill at about **$6.20** (at $4.30 an hour).
+
+**Run A, the extra room (Llama-3.1-8B, about 21 minutes, $1.50; at most $2.40).** 8K prompts, 1K answers: 64 of them with an 8 GiB cache, and 192 with 40 GiB, which is what a server on this GPU would really use.
 
 ```
-modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup out8k tasks" --hours 1.0 \
-  --settings "STEP_LIMIT=35m; CONFIGS=stock vllm-fp8 echokv-int4 echokv-4bit-live-auto; TASKS=stock vllm-fp8 echokv-int4 echokv-4bit-live-auto; TASK_ARGS=--gsm8k 1319 --retrieval 48 --passages 32"
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup out8k out8k_big" --hours 0.55 --settings "CONFIGS=stock vllm-fp8 echokv-int4"
 ```
 
-- **EchoKV makes sense for speed:** at 8K prompts at least 10% faster than FP8.
-- **For quality:** FP8 loses GSM8K answers or facts against stock where EchoKV does not.
-- **Neither:** say so, and offer the live quality check, which works on any vLLM cache, as the product.
+**Run B, hard work (Qwen3-8B, about 40 minutes, $2.90; at most $3.90).** `evaluation/serving/echokv_hard.py`: 921 math and code questions without thinking, 260 of the hardest with thinking (up to 8K tokens each), and
+drift on the same 72 texts: stock's own reasoning about math, about code, and articles. Qwen3-8B because it reasons at length and INT4 drifts most on it of our four models.
 
-After that: a 30B+ model, a newer vLLM (0.36 is out, we support 0.32), normal cache sizes.
+```
+modal run --detach scripts/modal_bench_h100.py --script fast --steps "setup hard" --hours 0.9 --settings "MODEL=Qwen/Qwen3-8B; STEP_LIMIT=50m"
+```
 
-**To build for auto, if it stays:** check more right after a failure instead of only once the bits have moved; one setting per kind of request.
+Marks, set before the runs:
+
+| question | yes | no | otherwise |
+|---|---|---|---|
+| **1. Does 3x the room beat FP8's 2x?** | EchoKV INT4 at least 10% more tok/s than FP8 with the 40 GiB cache | less than 10% with both caches | only with 8 GiB: worth it on small caches only |
+| **2. Does hard work need more than 4 bits?** | EchoKV INT4 loses at least 3 points against stock, p < 0.025, without or with thinking | without thinking, the 90% interval rules out a loss of 3 points; with thinking no significant loss; drift on reasoning at most 1.5x that on articles | undecided: more questions, or a harder set |
+
+- **Also decided by run B:** if FP8 loses answers and EchoKV INT4 does not, that is a reason to use EchoKV even without more speed.
+- **What it can see:** without thinking a loss of about 3 points, with thinking only about 8. That is why drift is measured too.
+- **What follows.** 1 and 2 yes: build auto further (below), then auto against fixed 4 bits and FP8 on work that switches. Only 1: EchoKV INT4, with the live check as an alarm. 1 no: the live check for any vLLM cache as the product, unless
+  FP8 loses answers.
+- Not covered: 30B+ models, real users' traffic, prompts shared between requests, FP8 with calibrated scales.
+- The benchmark ran in real vLLM on the laptop (0.5B model, a few questions), not on a GPU. Its grading accepts all 921 of the data sets' own solutions.
+
+After that: a 30B+ model, a newer vLLM (0.36 is out, we support 0.32).
+
+**To build for auto, if it stays:** use how far a check is from the limit, not only pass or fail: drift falls about 3x per bit, so a check says how many bits that request needed. Simulated with the H100's drift per request, the same number of checks: all three phases within 15% in 65% of runs against 48%, with an invented phase that needs 1.2 bits more 90% against 42%; on the older 8K data slightly worse (88% against 98%), so it needs a margin. Also: check more right after a failure; one setting per kind of request.
 
 ## Done: does auto beat fixed settings, and are its answers still right? (2026-12-29, $4.59 with the FP8 run)
 

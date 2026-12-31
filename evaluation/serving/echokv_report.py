@@ -48,12 +48,12 @@ def kernels(out: str) -> None:
 
 def throughput(out: str) -> None:
     rows = []
-    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_32k_256", "tput_pressure"):
+    for name in ("tput_1k_256", "tput_1k_1k", "tput_8k_1k", "tput_8k_1k_big", "tput_32k_256", "tput_pressure"):
         d = load(out, name)
         if not d:
             continue
         a, res = d["args"], d["results"]
-        work = f"{a['num_prompts']} x ({a['input_len']} in, {a['output_len']} out)"
+        work = f"{a['num_prompts']} x ({a['input_len']} in, {a['output_len']} out), {a['kv_cache_gib']:g} GiB"
         base = res.get("stock") or {}
         for cfg, r in res.items():
             if "error" in r:
@@ -134,6 +134,14 @@ def tasks(out: str) -> None:
         print("\n## Answers with a full cache\n\n" + report(d["results"]))
 
 
+def hard(out: str) -> None:
+    d = load(out, "hard")
+    if d:
+        from echokv_hard import report
+
+        print("\n## Math, code and long reasoning\n" + report(d["results"]))
+
+
 def auto(out: str) -> None:
     d = load(out, "auto")
     if d:
@@ -150,7 +158,7 @@ def main() -> None:
         if os.path.exists(path):
             with open(path) as f:
                 print("\n```\n" + f.read().strip() + "\n```")
-    for section in (kernels, throughput, serving, profile, quality, tasks, auto):
+    for section in (kernels, throughput, serving, profile, quality, tasks, hard, auto):
         section(out)
 
 

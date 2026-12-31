@@ -40,6 +40,9 @@
 #             blocks in the CPU's memory (DROP: configs). Not in the default steps                 ~2 min per config
 #   auto      ECHOKV_AUTO: the work changes twice while the server runs; drift of every request against stock, bits and
 #             throughput per phase (AUTO: configs, AUTO_ARGS: sizes). Not in the default steps            ~6 min per config
+#   out8k_big   192 x (8K in, 1K out) with a 40 GiB cache, what a server on this GPU would use. Not in the default steps   ~4 min per config
+#   hard      math, code and long reasoning, with and without thinking, and drift on the same texts (HARD: configs, HARD_ARGS: sizes;
+#             set MODEL=Qwen/Qwen3-8B). Runs the code the model writes. Not in the default steps       ~12 min per config
 #   out1k_kept   out1k with prefix caching on, so that every block vLLM drops is copied out for nothing (KEPT: configs)
 #
 # CONFIGS="stock echokv-int4 echokv-live-mem6" sets what profile, out1k, out8k, out32k and
@@ -65,6 +68,7 @@ read -ra TASKS <<< "${TASKS:-stock echokv-int4 echokv-4bit echokv-3bit}"
 read -ra AGAIN <<< "${AGAIN:-stock echokv-int4 echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra DROP <<< "${DROP:-stock stock-offload echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto-spare}"
 read -ra AUTO <<< "${AUTO:-stock echokv-int4 echokv-auto-low echokv-auto vllm-int4 echokv-4bit-live-auto echokv-3.5bit-live-auto vllm-turboquant4 echokv-auto-low-again}"
+read -ra HARD <<< "${HARD:-stock vllm-fp8 echokv-int4}"
 read -ra KEPT <<< "${KEPT:-echokv-int4 echokv-int4-spare echokv-3.5bit-live-auto echokv-3.5bit-live-auto-spare}"
 read -ra USERS <<< "${USERS:-16 32}"
 read -ra TAUS <<< "${TAUS:-}"
@@ -199,6 +203,8 @@ want out1k && tput tput_1k_1k 256 1024 1024 "${CONFIGS[@]}"
 want out1k_kept && EXTRA=--prefix-caching tput tput_1k_1k_kept 256 1024 1024 "${KEPT[@]}"
 want out8k && tput tput_8k_1k 64 8192 1024 "${CONFIGS[@]}"
 
+want out8k_big && KV=40 tput tput_8k_1k_big 192 8192 1024 "${CONFIGS[@]}"
+
 want out32k && tput tput_32k_256 32 32768 256 "${CONFIGS[@]}"
 
 want pressure && tput tput_pressure 256 1024 1024 "${PRESSURE[@]}"
@@ -222,6 +228,8 @@ fi
 
 want tasks && run tasks $PY evaluation/serving/echokv_task_quality.py --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${TASKS[@]}" ${TASK_ARGS:-} --out "$OUT/tasks.json"
+
+want hard && run hard $PY evaluation/serving/echokv_hard.py --model "$MODEL" --configs "${HARD[@]}" ${HARD_ARGS:-} --out "$OUT/hard.json"
 
 want again && run again $PY evaluation/serving/echokv_again.py --model "$MODEL" --kv-cache-gib "$KV" \
   --configs "${AGAIN[@]}" --out "$OUT/again.json"

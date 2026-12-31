@@ -52,6 +52,8 @@ bandwidth). The wrapper now requests `H100!`, which pins H100.
 | `20261228_231926/` | 1x H100 80GB HBM3 | the same with the fix, 260 requests per phase, commit `a0a8df9` | stock and `echokv-auto-low` ran, `echokv-int4` cut off by the time limit; cost $0.92 |
 | `20261229_013111/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup auto (stock, INT4, auto, auto-low, 4 bits live; 800 requests per phase) tasks (GSM8K 1,319 and retrieval: auto, vLLM's INT4), commit `8b57f83` | all ran; **current numbers for ECHOKV_AUTO**; vLLM's INT4 loses 3.3 points; cost $4.10 |
 | `20261229_022144/` | 1x H100 80GB HBM3 | setup auto: stock and vLLM's FP8, 260 requests per phase, 160 clients, commit `98f9533` | all ran; FP8 1.39x stock, KL x 1000 6.6; cost $0.49 |
+| `20261230_194409/` | 1x H100 80GB HBM3 | Llama-3.1-8B: setup out8k out8k_big (stock, vLLM's FP8, INT4; 8 and 40 GiB), commit `20a5695` | all ran; with 40 GiB FP8 is 19% faster than EchoKV INT4; cost $1.56 |
+| `20261230_200321/` | 1x H100 80GB HBM3 | Qwen3-8B: setup hard (math, code, long reasoning; the same three), commit `20a5695` | all ran; INT4 loses nothing, FP8 1.8 points (p = 0.036); every answer is in `hard.json.gz`; cost $2.77 |
 
 8B: `20261101_183932/h100_Llama-3.1-8B-Instruct/` (H200, despite the folder
 name); the only 8B H100 data is the smoke-run profile in `20261101_180614/`.

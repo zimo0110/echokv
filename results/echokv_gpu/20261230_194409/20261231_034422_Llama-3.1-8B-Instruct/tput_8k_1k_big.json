@@ -1,0 +1,82 @@
+{
+ "args": {
+  "model": "unsloth/Llama-3.1-8B-Instruct",
+  "dtype": "auto",
+  "tp": 1,
+  "block_size": 64,
+  "kv_cache_gib": 40.0,
+  "num_prompts": 192,
+  "input_len": 8192,
+  "output_len": 1024,
+  "enforce_eager": false,
+  "prefix_caching": false,
+  "configs": [
+   "stock",
+   "vllm-fp8",
+   "echokv-int4"
+  ],
+  "out": "results/echokv_gpu/20261231_034422_Llama-3.1-8B-Instruct/tput_8k_1k_big.json",
+  "max_num_seqs": 256,
+  "child_out": null,
+  "child_config": null
+ },
+ "results": {
+  "stock": {
+   "kv_capacity_tokens": 327680,
+   "wall_s": 160.85973741499993,
+   "output_tok_s": 1222.2325061539395,
+   "total_tok_s": 11000.092555385456
+  },
+  "vllm-fp8": {
+   "kv_capacity_tokens": 655360,
+   "wall_s": 107.02990967200003,
+   "output_tok_s": 1836.944463491726,
+   "total_tok_s": 16532.500171425534
+  },
+  "echokv-int4": {
+   "kv_capacity_tokens": 1031360,
+   "wall_s": 127.82638925099991,
+   "output_tok_s": 1538.0861585156763,
+   "total_tok_s": 13842.775426641088,
+   "avg_stored_bits": 4.0,
+   "avg_bits_now": 4.0,
+   "tier_vector": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "squeezed_blocks": 0,
+   "demoted_blocks": 0,
+   "downgraded_blocks": 0
+  }
+ }
+}

@@ -2,7 +2,7 @@
 
 Current results for the EchoKV vLLM plugin (`echokv_vllm/`, vLLM 0.32.0, no fork).
 Design and methodology: [docs/ECHOKV_VLLM_PLUGIN.md](docs/ECHOKV_VLLM_PLUGIN.md).
-Last updated: 2026-12-29.
+Last updated: 2026-12-30.
 
 ## TL;DR
 
@@ -48,6 +48,39 @@ on one H200 (Modal substituted H200s for that run; see
   stock, and short-prompt throughput is 0.90× stock (8B). At 8K prompts
   it matches stock's throughput with 5× lower time to first token.
 
+## The two deciding runs: FP8 with long prompts, and work that might need more than 4 bits (2026-12-30, one H100)
+
+**Both answers are no. With a cache of realistic size vLLM's FP8 is 19% faster than EchoKV INT4, and no work was found that 4 bits answer worse. EchoKV INT4 does stay closer to the original than FP8: less drift on every one of 72 texts, half on average.**
+Marks were set before the runs (docs/NEXT_RUNS.md). One run per number, $4.33 together.
+
+**Speed, Llama-3.1-8B, 8K in / 1K out** (`20261230_194409/`, commit `20a5695`; random tokens):
+
+| | stock | vLLM FP8 | EchoKV INT4 | INT4 against FP8 | mark |
+|---|---:|---:|---:|---:|---|
+| 64 prompts, 8 GiB cache: output tok/s | 634 | 1,057 (1.67x) | 1,096 (1.73x) | +4% | |
+| 192 prompts, 40 GiB cache: output tok/s | 1,222 | **1,837 (1.50x)** | 1,538 (1.26x) | **-16%** | +10%: **missed** |
+| tokens in the cache, 8 / 40 GiB | 65,536 / 327,680 | 2.00x | 2.98x / 3.15x | | |
+
+- **The extra room does not pay here.** The likely reason, not measured: with about 110 requests of 8K running, most of a step is reading the cache, and EchoKV's decode kernel is limited by instructions, not by bytes (per token it takes about as long as stock's).
+  FP8 reads half the bytes with vLLM's own fast kernel. Room without reading speed only helps while the cache is small.
+
+**Answers, Qwen3-8B, 40 GiB cache** (`20261230_200321/`, commit `20a5695`; `evaluation/serving/echokv_hard.py`):
+
+| | stock | vLLM FP8 | EchoKV INT4 |
+|---|---:|---:|---:|
+| MATH-500, HumanEval, MBPP without thinking, 921 questions | 78.9% | 77.1% | **79.0%** |
+| difference to stock, points (90% interval) | | -1.8 +- 1.4, p = 0.036 | +0.1 +- 1.3, p = 1.0 |
+| hardest math and code with thinking, 260 questions | 59.6% | 61.2%, p = 0.42 | 62.7%, p = 0.12 |
+| drift, KL x 1000: reasoning about math / about code / articles | 0 | 6.8 / 9.4 / 8.8 | **3.0 / 4.4 / 4.3** |
+
+- **4 bits are enough here:** a loss of 3 points without thinking is ruled out, none is seen with thinking, and long reasoning drifts no more than articles (0.7x math, 1.0x code), nor more further into the text.
+- **FP8 may lose a little:** 38 questions lost, 21 gained. That misses our mark (3 points, p < 0.025), so it is a hint, not a result. Against EchoKV INT4 it is 2.0 points behind (p = 0.027), a comparison we had not planned.
+- **The thinking test is weak.** 79-90 of 260 answers hit the limit of 8,192 tokens and count as wrong; the differences between the caches come from those. Of the 159 questions that all three finished, each gets 95%.
+- Grading compares strings, so some right math answers count as wrong (`\frac9{19}`, units), for all three alike.
+- FP8 as vLLM offers it, without calibrated scales. Not covered: 30B+ models, agents, prompts longer than 8K, prompts shared between requests.
+
+**What follows.** Self-tuning bits have no shown use: no work needs them so far. The cache itself is worth it only where closeness to the original counts more than speed. What no one else has is the live quality check, which needs no EchoKV cache.
+
 ## Does EchoKV make sense? Against fixed settings and vLLM's own caches (2026-12-29, one H100, Llama-3.1-8B)
 
 **It works, and it stays closest to the original model. It is not the fastest way to save memory with short prompts, and automatic is about as good as a fixed setting chosen well, not better.**
@@ -71,7 +104,7 @@ One run per number. The numbers were recomputed from the raw data by an independ
 - **vLLM's INT4 gives measurably worse answers:** 109 questions lost and 66 gained against stock (-3.3 points, p = 0.001), 43 wrong answers more, and two facts lost. For auto no significant loss was found (38 lost, 25 gained, -1.0 point, p = 0.13;
   a loss of up to 2 points is not excluded). Auto spent most of that test at its lowest setting, 3.5 bits, so it says little about the self-tuning.
 - **vLLM's FP8 is the rival to beat, and had never been measured here.** At these short prompts it is as fast as the fastest EchoKV setting, holds a third less and drifts twice as much as EchoKV INT4, four times as much as auto.
-  Whether that drift costs answers is not measured. More room should matter more with long prompts: not measured against FP8 either.
+  Whether that costs answers, and long prompts: the section above.
 - **EchoKV INT4 is faster than auto** (4.4%) with twice the drift, and no loss of answers that these tests can see.
 
 ### Does auto keep its promise?

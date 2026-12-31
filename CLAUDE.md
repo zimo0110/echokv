@@ -7,7 +7,7 @@ vLLM 0.32.0 with no fork.
 **Goal: something that really works in vLLM, not paper numbers.** Decide technical questions by
 measuring, and compare against stock vLLM.
 
-Status below is as of 2026-12-28.
+Status below is as of 2026-12-30.
 Update this file when a new round lands. Full numbers live in [RESULTS.md](RESULTS.md).
 
 ## Where things stand
@@ -58,7 +58,9 @@ One run per number, some from different sessions; details, 32K prompts (1.22x, I
 - Four models now (Mistral-7B, Qwen2.5-7B calibrated with the one command); full GSM8K within 1 point of stock. 3 bits is not safe.
 - **The server finds its own memory setting from a quality limit: `ECHOKV_AUTO=1`** (`tuner.py`; guide in docs/ECHOKV_VLLM_PLUGIN.md, numbers in RESULTS.md, first results section, 2026-12-29). Works on an H100: 1.31x stock, KL x 1000 1.5. **Do not claim** that it
   beats a fixed setting (4 bits live: the same speed, 14% more drift; our INT4: 4% faster) or keeps its limit in every phase (22% over in one of three; too few checks). It holds on average.
-- **vLLM's FP8 is the rival to beat** (2026-12-29): one flag, 1.39x stock with 1K prompts, as fast as our INT4 (1.37x), 2x the tokens, KL x 1000 6.6. Not compared with long prompts or on answers yet. vLLM's INT4 loses 3.3 points of GSM8K and 2 of 96 facts.
+- **vLLM's FP8 is faster than EchoKV INT4 at realistic sizes** (2026-12-30, H100): 8K prompts, 40 GiB cache: FP8 1.50x stock, INT4 1.26x; at 8 GiB 1.67x and 1.73x; at 1K prompts equal. Do not claim that more room means more speed than FP8.
+  EchoKV INT4 has half its drift, and on 921 math and code questions no loss (FP8 -1.8 points, p = 0.036: a hint). vLLM's INT4 loses 3.3 points of GSM8K and 2 of 96 facts.
+- **No work found that needs more than 4 bits** (2026-12-30, Qwen3-8B: math, code, long reasoning; RESULTS.md, first results section). So auto has no shown use. Do not build it further without such a workload.
 - **Structured output cannot be checked:** vLLM records log-probabilities after the grammar mask, so every such check failed and drove the bits to 8 (`Checker.arrived` skips them).
 - **Raising the bits means taking blocks away from a full server.** `Capacity.step` must keep new requests off both the blocks being collected and what running requests will need, or it never finishes (H100, 2026-12-28).
 - **vLLM 0.32 has 4-bit caches built in** (`--kv-cache-dtype int4_per_token_head`, `turboquant_4bit_nc`). Compare with them, users will.

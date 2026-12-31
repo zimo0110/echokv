@@ -22,7 +22,21 @@ starts: the folder is named after the time.
 **Runs 1-3 are done** (2026-12-27, about $10): RESULTS.md, "Four models". The full GSM8K step takes about 27 minutes with four configs, more than
 the 25-minute step limit, so they ran with `STEP_LIMIT=40m;` (Llama) or `45m` (Qwen3) in `--settings` and `--hours 1.0`.
 
-## Next: is EchoKV worth using, and is there work that needs more than 4 bits? (planned 2026-12-30, not approved yet)
+## Next (nothing approved, nothing planned in detail)
+
+By the marks set before the last runs, the next thing to try is **the live quality check on its own, for any vLLM cache**: it runs on stock vLLM, and has never been run on FP8 or vLLM's INT4. First step, on a laptop or for about $1: does it read FP8's drift right
+(6.8-9.4 on Qwen3-8B, KL x 1000)? Before building more, ask a few people who run vLLM whether they would use it.
+
+If the cache is to go on instead: the decode kernel has to get faster than flash-attention on FP8, first measured alone (`echokv_decode_bench.py` has no FP8 column).
+
+Also open: a 30B+ model, a newer vLLM (0.36 is out, we support 0.32).
+
+**For auto, only if some work turns up that needs more than 4 bits:** use how far a check is from the limit, not only pass or fail: drift falls about 3x per bit, so a check says how many bits that request needed. Simulated with the H100's drift per request, the same number of checks: all three phases within 15% in 65% of runs against 48%, with an invented phase that needs 1.2 bits more 90% against 42%; on the older 8K data slightly worse (88% against 98%), so it needs a margin. Also: check more right after a failure; one setting per kind of request.
+
+## Done: is EchoKV worth using, and is there work that needs more than 4 bits? (2026-12-30, $4.33)
+
+**1: no** (16% slower than FP8 with 40 GiB, 4% faster with 8). **2: no** (+0.1 +- 1.3 points without thinking, no loss with, drift on reasoning 0.7-1.0x articles). FP8 lost 1.8 points, p = 0.036: under the mark, so a hint. RESULTS.md, first results section;
+raw files `20261230_194409/` and `20261230_200321/`. The plan as it was:
 
 Two questions decide what the product is. Both compare stock vLLM, vLLM's FP8 (one flag) and EchoKV INT4. Auto is not in these runs: it only makes sense if question 2 is a yes.
 Expected about **$4.40** for both. The time limits cap the bill at about **$6.20** (at $4.30 an hour).
@@ -53,10 +67,6 @@ Marks, set before the runs:
   FP8 loses answers.
 - Not covered: 30B+ models, real users' traffic, prompts shared between requests, FP8 with calibrated scales.
 - The benchmark ran in real vLLM on the laptop (0.5B model, a few questions), not on a GPU. Its grading accepts all 921 of the data sets' own solutions.
-
-After that: a 30B+ model, a newer vLLM (0.36 is out, we support 0.32).
-
-**To build for auto, if it stays:** use how far a check is from the limit, not only pass or fail: drift falls about 3x per bit, so a check says how many bits that request needed. Simulated with the H100's drift per request, the same number of checks: all three phases within 15% in 65% of runs against 48%, with an invented phase that needs 1.2 bits more 90% against 42%; on the older 8K data slightly worse (88% against 98%), so it needs a margin. Also: check more right after a failure; one setting per kind of request.
 
 ## Done: does auto beat fixed settings, and are its answers still right? (2026-12-29, $4.59 with the FP8 run)
 

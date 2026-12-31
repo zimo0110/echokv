@@ -29,8 +29,8 @@ At 3.5 bits on average with live scores, one H100, the same cache memory for eve
 | drift from the original model (KL x 1000) | 0 | 6.6 | 12.6 | 3.1 | **1.5** |
 | right answers, 1,319 math questions | 78.8% | - | 75.6% | 78.2% | 77.9% |
 
-The columns come from four sessions, each measured against stock; FP8 from a shorter run. In short: EchoKV stays closest to the original model and holds more than FP8, but with short prompts FP8 is as fast. Long prompts, where the extra room should
-count, have not been compared with FP8 yet. If your cache is not full, you need none of this.
+The columns come from four sessions, each measured against stock; FP8 from a shorter run. In short: EchoKV stays closest to the original model and holds more than FP8, but FP8 is as fast with short prompts and
+**19% faster with 8K prompts and a 40 GiB cache** (2026-12-30). On 921 math and code questions EchoKV INT4 matches stock (79.0% against 78.9%), FP8 gets 77.1% (p = 0.036). If your cache is not full, you need none of this.
 
 **A server that sets its own bits:** `ECHOKV_ENABLE=1 ECHOKV_AUTO=1 ECHOKV_HOST_GIB=16 vllm serve MODEL --block-size 64`. It checks a few percent of its requests against full precision and uses more bits when they
 drift too far, fewer when they do not ([guide](docs/ECHOKV_VLLM_PLUGIN.md#a-server-that-sets-its-own-bits)). **Experimental:** it is about as good as a fixed 4 bits live, not better, and kept its limit on average but not in every phase of the test.
